@@ -1,0 +1,4 @@
+# Desktop-dev requirements.
+# For mobile builds, dependencies are read from pyproject.toml by `flet build`.
+flet>=0.28.0
+SQLAlchemy>=2.0

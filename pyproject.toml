@@ -1,0 +1,48 @@
+# pyproject.toml — InnerCompass
+#
+# This file drives `flet build` (Android APK, iOS IPA, macOS, Windows, Linux).
+# Dependencies listed here are bundled into the mobile app; requirements.txt
+# is kept for lightweight desktop dev (`python main.py`).
+#
+# Typical commands:
+#   flet run src              # live preview on desktop
+#   flet build apk            # Android
+#   flet build ipa            # iOS (needs macOS + Xcode)
+#   flet build macos          # macOS app bundle
+
+[project]
+name = "innercompass"
+version = "0.2.0"
+description = "Local-first Bipolar Disorder tracking & clinical review app."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Leo Choi", email = "leoworld415@gmail.com" }]
+dependencies = [
+    "flet>=0.28.0",
+    "sqlalchemy>=2.0",
+]
+
+# --- Flet packaging metadata ------------------------------------------------
+[tool.flet]
+# App id (reverse-DNS); shown in stores and used for filesystem isolation.
+org = "com.leochoi"
+product = "InnerCompass"
+company = "Leo Choi"
+copyright = "Copyright (C) 2026 Leo Choi"
+
+[tool.flet.app]
+# Folder that contains main.py and all app modules / assets.
+# `flet build` copies this directory verbatim into the bundled runtime.
+path = "src"
+
+[tool.flet.splash]
+color = "#F3F7F9"
+dark_color = "#1F3A44"
+
+# Android-specific permissions — none needed; we're purely offline.
+[tool.flet.android]
+permissions = []
+
+# iOS — no network / tracking permissions either.
+[tool.flet.ios]
+info = { NSAppTransportSecurity = { NSAllowsArbitraryLoads = false } }

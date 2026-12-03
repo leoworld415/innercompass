@@ -1,0 +1,37 @@
+# Personal health data & secrets — NEVER commit!
+Secert
+Secert/
+Secret
+Secret/
+*.token
+app_data/*
+!app_data/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.csv
+*.ics
+inner_compass_*.html
+inner_compass_*.json
+hago_meds_import.json
+
+# Flet / Flutter build outputs & caches
+build/
+build_old*/
+dist/
+.dart_tool/
+
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

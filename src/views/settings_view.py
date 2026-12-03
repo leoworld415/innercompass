@@ -1,0 +1,1001 @@
+"""Settings — medications, reminders, PIN lock, export & doctor reports, language, HK resources."""
+from __future__ import annotations
+
+from datetime import time
+from pathlib import Path
+from typing import Callable, Optional
+
+import flet as ft
+
+from database import get_session
+from models import Medication
+from utils import exporter, hk_resources, pin, reminders, theme
+from utils.i18n import (
+    LANG_EN, LANG_ZH, LANG_NAMES, get_language, set_language, t,
+)
+
+
+def _get_or_create_service(page: ft.Page, cls):
+    for svc in page.services:
+        if isinstance(svc, cls):
+            return svc
+    inst = cls()
+    page.services.append(inst)
+    return inst
+
+
+def open_medications_dialog(
+    page: ft.Page,
+    on_changed: Optional[Callable[[], None]] = None,
+    initial_tab: str = "dispensing",
+) -> None:
+    """Open the HA-Go-style 3-tab Medication Hub (callable from Settings or Daily Log)."""
+    from views import meds_view
+    meds_view.open_med_hub_dialog(
+        page,
+        on_changed=on_changed,
+        initial_tab=initial_tab,
+    )
+
+
+def build(
+    page: ft.Page,
+    on_reminders_changed: Optional[Callable[[], None]] = None,
+) -> ft.Control:
+
+    def open_meds(_: ft.ControlEvent) -> None:
+        open_medications_dialog(page, on_changed=on_reminders_changed)
+
+    def open_hago_import(_: ft.ControlEvent) -> None:
+        from views import meds_view
+        meds_view.open_hago_import_dialog(page, on_imported=on_reminders_changed)
+
+    def open_reminders(_: ft.ControlEvent) -> None:
+        _reminders_dialog(page, on_changed=on_reminders_changed)
+
+    def open_pin(_: ft.ControlEvent) -> None:
+        _pin_dialog(page)
+
+    def open_export(_: ft.ControlEvent) -> None:
+        _export_dialog(page)
+
+    def open_resources(_: ft.ControlEvent) -> None:
+        _resources_dialog(page)
+
+    def open_language(_: ft.ControlEvent) -> None:
+        _language_dialog(page)
+
+    return ft.Container(
+        padding=theme.PAD_LG,
+        content=ft.Column(
+            spacing=theme.PAD_MD,
+            scroll=ft.ScrollMode.AUTO,
+            controls=[
+                ft.Text(t("settings.title"), size=26, weight=ft.FontWeight.W_600,
+                        color=theme.TEXT),
+                _row(t("settings.row.medications.title"),
+                     t("settings.row.medications.subtitle"),
+                     ft.Icons.MEDICATION, open_meds),
+                _row(t("settings.row.hago_import.title"),
+                     t("settings.row.hago_import.subtitle"),
+                     ft.Icons.UPLOAD_FILE_OUTLINED, open_hago_import),
+                _row(t("settings.row.reminders.title"),
+                     t("settings.row.reminders.subtitle"),
+                     ft.Icons.NOTIFICATIONS_ACTIVE_OUTLINED, open_reminders),
+                _row(t("settings.row.pin.title"),
+                     t("settings.row.pin.subtitle"),
+                     ft.Icons.LOCK_OUTLINE, open_pin),
+                _row(t("settings.row.export.title"),
+                     t("settings.row.export.subtitle"),
+                     ft.Icons.DOWNLOAD_OUTLINED, open_export),
+                _row(t("settings.row.language.title"),
+                     t("settings.row.language.subtitle"),
+                     ft.Icons.LANGUAGE, open_language),
+                _row(t("settings.row.resources.title"),
+                     t("settings.row.resources.subtitle"),
+                     ft.Icons.LOCAL_HOSPITAL_OUTLINED, open_resources),
+                ft.Container(height=theme.PAD_MD),
+                ft.Text(t("settings.footer"),
+                        size=12, italic=True, color=theme.TEXT_MUTED),
+            ],
+        ),
+    )
+
+
+# =========================================================================
+# Helpers
+# =========================================================================
+def _open(dialog: ft.AlertDialog, page: ft.Page) -> None:
+    page.show_dialog(dialog)
+
+
+def _close(dialog: ft.AlertDialog, page: ft.Page) -> None:
+    dialog.open = False
+    page.update()
+
+
+def _row(title: str, subtitle: str, icon, on_click) -> ft.Control:
+    return ft.Container(
+        bgcolor=theme.SURFACE,
+        border_radius=theme.RADIUS_MD,
+        padding=theme.PAD_MD,
+        ink=True,
+        on_click=on_click,
+        content=ft.Row(
+            controls=[
+                ft.Icon(icon, color=theme.PRIMARY, size=28),
+                ft.Column(
+                    spacing=2, expand=True,
+                    controls=[
+                        ft.Text(title, weight=ft.FontWeight.W_500,
+                                color=theme.TEXT),
+                        ft.Text(subtitle, size=12, color=theme.TEXT_MUTED),
+                    ],
+                ),
+                ft.Icon(ft.Icons.CHEVRON_RIGHT, color=theme.TEXT_MUTED),
+            ],
+        ),
+    )
+
+
+# =========================================================================
+# Medication Reminders dialog
+# =========================================================================
+def _reminders_dialog(
+    page: ft.Page,
+    on_changed: Optional[Callable[[], None]] = None,
+) -> None:
+    cfg_state = {"cfg": reminders.get_config()}
+    picker = _get_or_create_service(page, ft.FilePicker)
+
+    lead_row = ft.Row(spacing=6)
+    meds_col = ft.Column(spacing=6, tight=True)
+
+    def _notify_parent() -> None:
+        if on_changed is not None:
+            on_changed()
+
+    def _save_cfg(
+        *,
+        enabled: Optional[bool] = None,
+        sound: Optional[bool] = None,
+        lead_minutes: Optional[int] = None,
+        muted_med_ids: Optional[tuple[int, ...]] = None,
+    ) -> None:
+        cur = cfg_state["cfg"]
+        new_cfg = reminders.ReminderConfig(
+            enabled=cur.enabled if enabled is None else enabled,
+            sound=cur.sound if sound is None else sound,
+            lead_minutes=cur.lead_minutes if lead_minutes is None else lead_minutes,
+            snooze_minutes=cur.snooze_minutes,
+            muted_med_ids=cur.muted_med_ids if muted_med_ids is None else muted_med_ids,
+        )
+        reminders.save_config(new_cfg)
+        cfg_state["cfg"] = new_cfg
+        _render_lead_pills()
+        _render_med_switches()
+        _notify_parent()
+
+    def _render_lead_pills() -> None:
+        lead_row.controls.clear()
+        cur_lead = cfg_state["cfg"].lead_minutes
+        for mins in (0, 5, 10, 15):
+            active = cur_lead == mins
+            lbl = (
+                t("settings.reminders.lead_0") if mins == 0
+                else t("settings.reminders.lead_min", m=mins)
+            )
+            lead_row.controls.append(
+                ft.Container(
+                    expand=True,
+                    alignment=ft.Alignment.CENTER,
+                    padding=ft.padding.symmetric(horizontal=6, vertical=7),
+                    border_radius=999,
+                    bgcolor=theme.PRIMARY if active else theme.SURFACE_ALT,
+                    ink=True,
+                    on_click=lambda _e, m=mins: _save_cfg(lead_minutes=m),
+                    content=ft.Text(
+                        lbl, size=11, weight=ft.FontWeight.W_600,
+                        color="#FFFFFF" if active else theme.TEXT,
+                    ),
+                )
+            )
+        try:
+            lead_row.update()
+        except RuntimeError:
+            pass
+
+    def _render_med_switches() -> None:
+        meds_col.controls.clear()
+        cfg = cfg_state["cfg"]
+        with get_session() as s:
+            meds = (
+                s.query(Medication)
+                .filter(Medication.is_active.is_(True), Medication.is_prn.is_(False))
+                .order_by(Medication.schedule_time, Medication.name)
+                .all()
+            )
+            rows = [(m.id, m.name, m.dosage, m.schedule_time) for m in meds]
+
+        if not rows:
+            meds_col.controls.append(
+                ft.Text(t("settings.reminders.no_meds"), size=12,
+                        color=theme.TEXT_MUTED, italic=True)
+            )
+        else:
+            for mid, mname, dosage, sched in rows:
+                is_on = mid not in cfg.muted_med_ids
+
+                def _on_toggle(e: ft.ControlEvent, _id: int = mid) -> None:
+                    muted = set(cfg_state["cfg"].muted_med_ids)
+                    if e.control.value:
+                        muted.discard(_id)
+                    else:
+                        muted.add(_id)
+                    _save_cfg(muted_med_ids=tuple(sorted(muted)))
+
+                meds_col.controls.append(
+                    ft.Container(
+                        bgcolor=theme.SURFACE_ALT,
+                        border_radius=theme.RADIUS_MD,
+                        padding=ft.padding.symmetric(horizontal=10, vertical=6),
+                        content=ft.Row(
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=[
+                                ft.Column(
+                                    spacing=1, tight=True, expand=True,
+                                    controls=[
+                                        ft.Text(mname, size=13,
+                                                weight=ft.FontWeight.W_600,
+                                                color=theme.TEXT),
+                                        ft.Text(f"{dosage} • {sched}", size=11,
+                                                color=theme.TEXT_MUTED),
+                                    ],
+                                ),
+                                ft.Switch(
+                                    value=is_on,
+                                    disabled=not cfg.enabled,
+                                    active_color=theme.PRIMARY,
+                                    on_change=_on_toggle,
+                                ),
+                            ],
+                        ),
+                    )
+                )
+        try:
+            meds_col.update()
+        except RuntimeError:
+            pass
+
+    def _test_alert(_e: ft.ControlEvent) -> None:
+        title = t("reminder.test.title")
+        body = t("reminder.test.body")
+        reminders.send_os_notification(title, body, play_sound=cfg_state["cfg"].sound)
+        _toast(page, body)
+
+    async def _export_ics(_e: ft.ControlEvent) -> None:
+        cfg = cfg_state["cfg"]
+        with get_session() as s:
+            active_ids = [
+                m.id for m in s.query(Medication)
+                .filter(Medication.is_active.is_(True), Medication.is_prn.is_(False)).all()
+                if m.id not in cfg.muted_med_ids
+            ]
+        if not active_ids:
+            _toast(page, t("settings.reminders.ics_empty"), error=True)
+            return
+        try:
+            data = reminders.build_reminders_ics_bytes()
+            path = await picker.save_file(
+                dialog_title=t("settings.reminders.ics_dialog"),
+                file_name=reminders.default_ics_filename(),
+                allowed_extensions=["ics"],
+                src_bytes=data,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _toast(page, t("settings.export.failed", err=exc), error=True)
+            return
+        if not path:
+            return
+        try:
+            Path(path).write_bytes(data)
+        except Exception:  # noqa: BLE001
+            pass
+        _toast(page, t("settings.reminders.ics_success", path=path))
+
+    enable_sw = ft.Switch(
+        label=t("settings.reminders.enable"),
+        value=cfg_state["cfg"].enabled,
+        active_color=theme.PRIMARY,
+        on_change=lambda e: _save_cfg(enabled=bool(e.control.value)),
+    )
+    sound_sw = ft.Switch(
+        label=t("settings.reminders.sound"),
+        value=cfg_state["cfg"].sound,
+        active_color=theme.PRIMARY,
+        on_change=lambda e: _save_cfg(sound=bool(e.control.value)),
+    )
+
+    _render_lead_pills()
+    _render_med_switches()
+
+    dialog = ft.AlertDialog(
+        modal=True,
+        title=ft.Text(t("settings.reminders.title")),
+        content=ft.Container(
+            width=420,
+            height=460,
+            content=ft.Column(
+                spacing=theme.PAD_SM,
+                scroll=ft.ScrollMode.AUTO,
+                controls=[
+                    enable_sw,
+                    sound_sw,
+                    ft.Text(t("settings.reminders.lead_label"), size=12,
+                            weight=ft.FontWeight.W_600, color=theme.TEXT_MUTED),
+                    lead_row,
+                    ft.Divider(height=1, color=theme.DIVIDER),
+                    ft.Text(t("settings.reminders.per_med"), size=12,
+                            weight=ft.FontWeight.W_600, color=theme.TEXT_MUTED),
+                    meds_col,
+                    ft.Divider(height=1, color=theme.DIVIDER),
+                    ft.Row(
+                        spacing=8,
+                        controls=[
+                            ft.OutlinedButton(
+                                content=ft.Text(t("settings.reminders.test_btn"), size=12),
+                                icon=ft.Icons.NOTIFICATIONS_ACTIVE_OUTLINED,
+                                on_click=_test_alert,
+                            ),
+                            ft.FilledButton(
+                                content=ft.Text(t("settings.reminders.ics_btn"), size=11),
+                                icon=ft.Icons.EVENT_REPEAT,
+                                on_click=_export_ics,
+                                expand=True,
+                                style=ft.ButtonStyle(bgcolor=theme.PRIMARY),
+                            ),
+                        ],
+                    ),
+                    ft.Text(t("settings.reminders.ics_hint"), size=11,
+                            color=theme.TEXT_MUTED, italic=True),
+                ],
+            ),
+        ),
+        actions=[
+            ft.TextButton(t("settings.dialog.medications.close"),
+                          on_click=lambda e: _close(dialog, page)),
+        ],
+    )
+    _open(dialog, page)
+
+
+# =========================================================================
+# Export dialog
+# =========================================================================
+def _export_dialog(page: ft.Page) -> None:
+    picker = _get_or_create_service(page, ft.FilePicker)
+
+    async def _run_save(
+        data: bytes,
+        dialog_title: str,
+        file_name: str,
+        ext: str,
+        success_key: str,
+    ) -> None:
+        _close(dialog, page)
+        try:
+            path = await picker.save_file(
+                dialog_title=dialog_title,
+                file_name=file_name,
+                allowed_extensions=[ext],
+                src_bytes=data,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _toast(page, t("settings.export.failed", err=exc), error=True)
+            return
+        if not path:
+            return
+        try:
+            Path(path).write_bytes(data)
+        except Exception:  # noqa: BLE001
+            pass
+        _toast(page, t(success_key, path=path))
+
+    async def export_report_90(_e: ft.ControlEvent) -> None:
+        await _run_save(
+            exporter.build_doctor_report_html(period_days=90),
+            t("doctor.export.dialog_title"),
+            exporter.default_report_filename(90),
+            "html",
+            "doctor.export.success",
+        )
+
+    async def export_report_1y(_e: ft.ControlEvent) -> None:
+        await _run_save(
+            exporter.build_doctor_report_html(period_days=365),
+            t("doctor.export.dialog_title"),
+            exporter.default_report_filename(365),
+            "html",
+            "doctor.export.success",
+        )
+
+    async def export_csv(_e: ft.ControlEvent) -> None:
+        await _run_save(
+            exporter.build_csv_bytes(),
+            t("settings.export.dialog_title"),
+            exporter.default_filename(),
+            "csv",
+            "settings.export.success",
+        )
+
+    async def export_hago_json(_e: ft.ControlEvent) -> None:
+        from utils import hago_importer
+        await _run_save(
+            hago_importer.export_hago_bundle_json_bytes(),
+            t("settings.export.dialog_title"),
+            hago_importer.default_hago_json_filename(),
+            "json",
+            "settings.export.success",
+        )
+
+    def option_tile(label: str, icon, handler) -> ft.Control:
+        return ft.Container(
+            bgcolor=theme.SURFACE_ALT,
+            border_radius=theme.RADIUS_MD,
+            padding=ft.padding.symmetric(horizontal=12, vertical=12),
+            ink=True,
+            on_click=handler,
+            content=ft.Row(
+                spacing=10,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Icon(icon, color=theme.PRIMARY, size=20),
+                    ft.Text(label, size=13, weight=ft.FontWeight.W_500,
+                            color=theme.TEXT, expand=True),
+                    ft.Icon(ft.Icons.DOWNLOAD_OUTLINED, color=theme.TEXT_MUTED, size=18),
+                ],
+            ),
+        )
+
+    dialog = ft.AlertDialog(
+        modal=True,
+        title=ft.Text(t("settings.export.choice_title")),
+        content=ft.Container(
+            width=360,
+            content=ft.Column(
+                tight=True,
+                spacing=theme.PAD_SM,
+                controls=[
+                    ft.Text(t("settings.export.choice_subtitle"),
+                            size=12, color=theme.TEXT_MUTED),
+                    option_tile(t("settings.export.report_90d"),
+                                ft.Icons.MEDICAL_INFORMATION_OUTLINED, export_report_90),
+                    option_tile(t("settings.export.report_1y"),
+                                ft.Icons.CALENDAR_MONTH_OUTLINED, export_report_1y),
+                    option_tile(t("settings.export.hago_json"),
+                                ft.Icons.MEDICATION_OUTLINED, export_hago_json),
+                    option_tile(t("settings.export.full_csv"),
+                                ft.Icons.TABLE_VIEW_OUTLINED, export_csv),
+                ],
+            ),
+        ),
+        actions=[
+            ft.TextButton(t("settings.dialog.medications.close"),
+                          on_click=lambda e: _close(dialog, page)),
+        ],
+    )
+    _open(dialog, page)
+
+
+# =========================================================================
+# Medication row & Add/Edit dialog (with TimePicker + Quick Presets!)
+# =========================================================================
+def _med_row(
+    page: ft.Page,
+    mid: int,
+    name: str,
+    dosage: str,
+    sched: str,
+    active: bool,
+    reminder_on: bool,
+    refresh,
+) -> ft.Control:
+    def edit_med(_: ft.ControlEvent) -> None:
+        _med_form_dialog(
+            page,
+            on_save=refresh,
+            med_id=mid,
+            initial_name=name,
+            initial_dosage=dosage,
+            initial_sched=sched,
+            initial_reminder_on=reminder_on,
+        )
+
+    def toggle_active(_: ft.ControlEvent) -> None:
+        with get_session() as s:
+            obj = s.get(Medication, mid)
+            if obj is not None:
+                obj.is_active = not obj.is_active
+        refresh()
+
+    def delete(_: ft.ControlEvent) -> None:
+        with get_session() as s:
+            obj = s.get(Medication, mid)
+            if obj is not None:
+                s.delete(obj)
+        refresh()
+
+    status_badge = ft.Container(
+        padding=ft.padding.symmetric(horizontal=8, vertical=2),
+        border_radius=999,
+        bgcolor=theme.SUCCESS if active else theme.DIVIDER,
+        content=ft.Text(t("settings.med.active") if active
+                        else t("settings.med.inactive"),
+                        size=10, weight=ft.FontWeight.W_500,
+                        color="#FFFFFF" if active else theme.TEXT_MUTED),
+    )
+
+    bell_icon = ft.Icon(
+        ft.Icons.NOTIFICATIONS_ACTIVE_OUTLINED if (active and reminder_on)
+        else ft.Icons.NOTIFICATIONS_OFF_OUTLINED,
+        size=14,
+        color=theme.PRIMARY if (active and reminder_on) else theme.TEXT_MUTED,
+    )
+
+    return ft.Container(
+        bgcolor=theme.SURFACE_ALT,
+        border_radius=theme.RADIUS_MD,
+        padding=ft.padding.symmetric(horizontal=12, vertical=10),
+        content=ft.Row(
+            controls=[
+                ft.Column(
+                    expand=True, spacing=2, tight=True,
+                    controls=[
+                        ft.Row(controls=[
+                            ft.Text(name, weight=ft.FontWeight.W_600,
+                                    color=theme.TEXT),
+                            status_badge,
+                            bell_icon,
+                        ], spacing=6),
+                        ft.Text(f"{dosage} • {sched}",
+                                size=12, color=theme.TEXT_MUTED),
+                    ],
+                ),
+                ft.IconButton(
+                    icon=ft.Icons.EDIT_OUTLINED,
+                    icon_color=theme.PRIMARY,
+                    tooltip=t("settings.med.edit_tooltip"),
+                    on_click=edit_med,
+                ),
+                ft.IconButton(
+                    icon=(ft.Icons.PAUSE_CIRCLE_OUTLINE if active
+                          else ft.Icons.PLAY_CIRCLE_OUTLINE),
+                    icon_color=theme.PRIMARY,
+                    tooltip=(t("settings.med.deactivate_tooltip") if active
+                             else t("settings.med.reactivate_tooltip")),
+                    on_click=toggle_active,
+                ),
+                ft.IconButton(
+                    icon=ft.Icons.DELETE_OUTLINE,
+                    icon_color=theme.DANGER,
+                    tooltip=t("settings.med.delete_tooltip"),
+                    on_click=delete,
+                ),
+            ],
+        ),
+    )
+
+
+def _is_valid_hhmm(val: str) -> bool:
+    return reminders.parse_hhmm(val) is not None
+
+
+def _med_form_dialog(
+    page: ft.Page,
+    on_save,
+    med_id: Optional[int] = None,
+    initial_name: str = "",
+    initial_dosage: str = "",
+    initial_sched: str = "",
+    initial_reminder_on: bool = True,
+) -> None:
+    is_edit = med_id is not None
+    name = ft.TextField(
+        label=t("settings.dialog.med_form.name"),
+        value=initial_name,
+        border_radius=theme.RADIUS_MD,
+        hint_text=t("settings.dialog.med_form.name_hint"),
+    )
+    dosage = ft.TextField(
+        label=t("settings.dialog.med_form.dosage"),
+        value=initial_dosage,
+        border_radius=theme.RADIUS_MD,
+        hint_text=t("settings.dialog.med_form.dosage_hint"),
+    )
+    sched = ft.TextField(
+        label=t("settings.dialog.med_form.time"),
+        value=initial_sched or "08:00",
+        border_radius=theme.RADIUS_MD,
+        hint_text=t("settings.dialog.med_form.time_hint"),
+        expand=True,
+    )
+    reminder_sw = ft.Switch(
+        label=t("settings.dialog.med_form.reminder_on"),
+        value=initial_reminder_on,
+        active_color=theme.PRIMARY,
+    )
+    err = ft.Text("", color=theme.DANGER, size=12)
+
+    def _set_time_str(val: str) -> None:
+        sched.value = val
+        try:
+            sched.update()
+        except RuntimeError:
+            pass
+
+    def _open_time_picker(_e: ft.ControlEvent) -> None:
+        cur_t = reminders.parse_hhmm(sched.value or "") or time(8, 0)
+
+        def _on_picked(ev: ft.ControlEvent) -> None:
+            v = ev.control.value
+            if v is not None:
+                _set_time_str(f"{v.hour:02d}:{v.minute:02d}")
+
+        tp = ft.TimePicker(
+            value=cur_t,
+            help_text=t("settings.dialog.med_form.pick_time"),
+            cancel_text=t("log.date.cancel"),
+            confirm_text=t("log.date.confirm"),
+            on_change=_on_picked,
+        )
+        page.show_dialog(tp)
+
+    presets = [
+        ("settings.dialog.med_form.preset_morn", "08:00"),
+        ("settings.dialog.med_form.preset_noon", "12:30"),
+        ("settings.dialog.med_form.preset_eve",  "18:00"),
+        ("settings.dialog.med_form.preset_bed",  "22:00"),
+    ]
+    preset_row = ft.Row(
+        spacing=6,
+        wrap=True,
+        controls=[
+            ft.Container(
+                padding=ft.padding.symmetric(horizontal=9, vertical=5),
+                border_radius=999,
+                bgcolor=theme.SURFACE_ALT,
+                ink=True,
+                on_click=lambda _e, tm=tm_val: _set_time_str(tm),
+                content=ft.Text(f"{t(lkey)} {tm_val}", size=11,
+                                color=theme.PRIMARY, weight=ft.FontWeight.W_500),
+            )
+            for lkey, tm_val in presets
+        ],
+    )
+
+    def save(_: ft.ControlEvent) -> None:
+        n = (name.value or "").strip()
+        d = (dosage.value or "").strip()
+        s_val = (sched.value or "").strip()
+        if not n or not d or not s_val:
+            err.value = t("settings.dialog.med_form.error_required")
+            err.update()
+            return
+        if not _is_valid_hhmm(s_val):
+            err.value = t("settings.dialog.med_form.error_time")
+            err.update()
+            return
+        saved_id = med_id
+        with get_session() as ses:
+            if is_edit:
+                obj = ses.get(Medication, med_id)
+                if obj is not None:
+                    obj.name = n
+                    obj.dosage = d
+                    obj.schedule_time = s_val
+            else:
+                obj = Medication(name=n, dosage=d, schedule_time=s_val,
+                                 is_active=True)
+                ses.add(obj)
+                ses.flush()
+                saved_id = obj.id
+        if saved_id is not None:
+            reminders.set_med_reminder_enabled(saved_id, bool(reminder_sw.value))
+        _close(dialog, page)
+        on_save()
+
+    dialog = ft.AlertDialog(
+        modal=True,
+        title=ft.Text(
+            t("settings.dialog.med_form.title_edit") if is_edit
+            else t("settings.dialog.med_form.title_add")
+        ),
+        content=ft.Container(
+            width=360,
+            content=ft.Column(
+                tight=True, spacing=theme.PAD_SM,
+                controls=[
+                    name,
+                    dosage,
+                    ft.Row(
+                        spacing=8,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            sched,
+                            ft.IconButton(
+                                icon=ft.Icons.ACCESS_TIME,
+                                icon_color=theme.PRIMARY,
+                                tooltip=t("settings.dialog.med_form.pick_time"),
+                                on_click=_open_time_picker,
+                            ),
+                        ],
+                    ),
+                    ft.Text(t("settings.dialog.med_form.presets"), size=11,
+                            color=theme.TEXT_MUTED),
+                    preset_row,
+                    reminder_sw,
+                    err,
+                ],
+            ),
+        ),
+        actions=[
+            ft.TextButton(t("wisdom.cancel"),
+                          on_click=lambda e: _close(dialog, page)),
+            ft.FilledButton(t("wisdom.save"), on_click=save,
+                            style=ft.ButtonStyle(bgcolor=theme.PRIMARY)),
+        ],
+    )
+    _open(dialog, page)
+
+
+# =========================================================================
+# PIN, Language, HK Resources dialogs
+# =========================================================================
+def _pin_dialog(page: ft.Page) -> None:
+    has_pin = pin.is_pin_set()
+    title = ft.Text(t("settings.dialog.pin.title.change") if has_pin
+                    else t("settings.dialog.pin.title.set"))
+
+    current_field = ft.TextField(
+        label=t("settings.dialog.pin.current"),
+        password=True, can_reveal_password=True,
+        keyboard_type=ft.KeyboardType.NUMBER,
+        border_radius=theme.RADIUS_MD, visible=has_pin,
+    )
+    new_field = ft.TextField(
+        label=t("settings.dialog.pin.new"),
+        password=True, can_reveal_password=True,
+        keyboard_type=ft.KeyboardType.NUMBER,
+        border_radius=theme.RADIUS_MD,
+    )
+    confirm_field = ft.TextField(
+        label=t("settings.dialog.pin.confirm"),
+        password=True, can_reveal_password=True,
+        keyboard_type=ft.KeyboardType.NUMBER,
+        border_radius=theme.RADIUS_MD,
+    )
+    err = ft.Text("", color=theme.DANGER, size=12)
+
+    def save(_: ft.ControlEvent) -> None:
+        if has_pin:
+            cur = (current_field.value or "").strip()
+            if not pin.verify_pin(cur):
+                err.value = t("settings.dialog.pin.error.current")
+                err.update()
+                return
+        new_val = (new_field.value or "").strip()
+        conf_val = (confirm_field.value or "").strip()
+        if not (4 <= len(new_val) <= 6) or not new_val.isdigit():
+            err.value = t("settings.dialog.pin.error.length")
+            err.update()
+            return
+        if new_val != conf_val:
+            err.value = t("settings.dialog.pin.error.match")
+            err.update()
+            return
+        pin.set_pin(new_val)
+        _close(dialog, page)
+
+    def remove_pin(_: ft.ControlEvent) -> None:
+        cur = (current_field.value or "").strip()
+        if has_pin and not pin.verify_pin(cur):
+            err.value = t("settings.dialog.pin.error.current")
+            err.update()
+            return
+        pin.clear_pin()
+        _close(dialog, page)
+
+    actions = [ft.TextButton(t("settings.dialog.pin.cancel"),
+                             on_click=lambda e: _close(dialog, page))]
+    if has_pin:
+        actions.append(ft.TextButton(t("settings.dialog.pin.remove"),
+                                     on_click=remove_pin,
+                                     style=ft.ButtonStyle(color=theme.DANGER)))
+    actions.append(ft.FilledButton(t("settings.dialog.pin.save"),
+                                   on_click=save,
+                                   style=ft.ButtonStyle(bgcolor=theme.PRIMARY)))
+
+    dialog = ft.AlertDialog(
+        modal=True, title=title,
+        content=ft.Container(
+            width=340,
+            content=ft.Column(
+                tight=True, spacing=theme.PAD_SM,
+                controls=[current_field, new_field, confirm_field, err],
+            ),
+        ),
+        actions=actions,
+    )
+    _open(dialog, page)
+
+
+def _language_dialog(page: ft.Page) -> None:
+    current = get_language()
+    state = {"choice": current}
+
+    def make_radio(code: str) -> ft.Control:
+        def on_click(_e):
+            state["choice"] = code
+            body.controls.clear()
+            body.controls.extend(_radio_rows())
+            body.update()
+        is_selected = state["choice"] == code
+        return ft.Container(
+            bgcolor=theme.SURFACE_ALT if is_selected else theme.SURFACE,
+            border=ft.border.all(2 if is_selected else 1,
+                                 theme.PRIMARY if is_selected else theme.DIVIDER),
+            border_radius=theme.RADIUS_MD,
+            padding=theme.PAD_MD,
+            ink=True,
+            on_click=on_click,
+            content=ft.Row(
+                controls=[
+                    ft.Icon(
+                        ft.Icons.RADIO_BUTTON_CHECKED if is_selected
+                        else ft.Icons.RADIO_BUTTON_UNCHECKED,
+                        color=theme.PRIMARY if is_selected else theme.TEXT_MUTED,
+                    ),
+                    ft.Text(LANG_NAMES[code], size=14,
+                            weight=(ft.FontWeight.W_600 if is_selected
+                                    else ft.FontWeight.W_500),
+                            color=theme.TEXT),
+                ],
+                spacing=12,
+            ),
+        )
+
+    def _radio_rows() -> list[ft.Control]:
+        return [make_radio(LANG_EN), make_radio(LANG_ZH)]
+
+    body = ft.Column(spacing=theme.PAD_SM, tight=True,
+                     controls=_radio_rows())
+
+    async def save(_e: ft.ControlEvent) -> None:
+        chosen = state["choice"]
+        _close(dialog, page)
+        if chosen == current:
+            return
+        import asyncio
+        await asyncio.sleep(0.05)
+        set_language(chosen)
+
+    dialog = ft.AlertDialog(
+        modal=True,
+        title=ft.Text(t("settings.dialog.language.title")),
+        content=ft.Container(
+            width=320,
+            content=ft.Column(
+                tight=True, spacing=theme.PAD_SM,
+                controls=[
+                    ft.Text(t("settings.dialog.language.subtitle"),
+                            color=theme.TEXT_MUTED, size=12),
+                    body,
+                ],
+            ),
+        ),
+        actions=[
+            ft.TextButton(t("wisdom.cancel"),
+                          on_click=lambda e: _close(dialog, page)),
+            ft.FilledButton(t("wisdom.save"), on_click=save,
+                            style=ft.ButtonStyle(bgcolor=theme.PRIMARY)),
+        ],
+    )
+    _open(dialog, page)
+
+
+def _resources_dialog(page: ft.Page) -> None:
+    launcher = _get_or_create_service(page, ft.UrlLauncher)
+    lang = get_language()
+
+    def make_opener(url: str):
+        async def _handler(_e: ft.ControlEvent) -> None:
+            try:
+                await launcher.launch_url(url)
+            except Exception as exc:  # noqa: BLE001
+                _toast(page, t("settings.resources.error", err=exc), error=True)
+        return _handler
+
+    def resource_row(r) -> ft.Control:
+        name, detail = hk_resources.localized(r, lang)
+        actions = []
+        if r.phone:
+            actions.append(ft.IconButton(
+                icon=ft.Icons.CALL, icon_color=theme.SUCCESS,
+                tooltip=t("settings.resources.call_tooltip", phone=r.phone),
+                on_click=make_opener(f"tel:{r.phone}"),
+            ))
+        if r.url:
+            actions.append(ft.IconButton(
+                icon=ft.Icons.OPEN_IN_NEW, icon_color=theme.PRIMARY,
+                tooltip=t("settings.resources.web_tooltip"),
+                on_click=make_opener(r.url),
+            ))
+        return ft.Container(
+            bgcolor=theme.SURFACE_ALT,
+            border_radius=theme.RADIUS_MD,
+            padding=ft.padding.symmetric(horizontal=12, vertical=10),
+            content=ft.Row(
+                controls=[
+                    ft.Column(
+                        expand=True, spacing=2, tight=True,
+                        controls=[
+                            ft.Text(name, weight=ft.FontWeight.W_600,
+                                    color=theme.TEXT, size=13),
+                            ft.Text(detail, size=11, color=theme.TEXT_MUTED),
+                            ft.Text(r.phone if r.phone else "",
+                                    size=11, color=theme.PRIMARY,
+                                    visible=bool(r.phone)),
+                        ],
+                    ),
+                    *actions,
+                ],
+            ),
+        )
+
+    def section(header: str, items) -> ft.Control:
+        return ft.Column(
+            spacing=theme.PAD_SM, tight=True,
+            controls=[
+                ft.Text(header.upper(), size=11, weight=ft.FontWeight.W_600,
+                        color=theme.PRIMARY),
+                *[resource_row(r) for r in items],
+                ft.Container(height=theme.PAD_SM),
+            ],
+        )
+
+    body = ft.Column(
+        scroll=ft.ScrollMode.AUTO,
+        controls=[
+            ft.Container(
+                bgcolor="#FDECEA", padding=theme.PAD_MD,
+                border_radius=theme.RADIUS_MD,
+                content=ft.Text(t("settings.resources.warning"),
+                                color=theme.DANGER,
+                                weight=ft.FontWeight.W_600, size=12),
+            ),
+            ft.Container(height=theme.PAD_SM),
+            section(t("settings.resources.section.hotlines"),
+                    hk_resources.HOTLINES),
+            section(t("settings.resources.section.hospitals"),
+                    hk_resources.HOSPITALS),
+            section(t("settings.resources.section.online"),
+                    hk_resources.ONLINE_INFO),
+        ],
+    )
+
+    dialog = ft.AlertDialog(
+        modal=True,
+        title=ft.Text(t("settings.resources.title")),
+        content=ft.Container(width=440, height=500, content=body),
+        actions=[ft.TextButton(t("settings.resources.close"),
+                               on_click=lambda e: _close(dialog, page))],
+    )
+    _open(dialog, page)
+
+
+def _toast(page: ft.Page, msg: str, error: bool = False) -> None:
+    sb = ft.SnackBar(
+        content=ft.Text(msg, color="#FFFFFF"),
+        bgcolor=theme.DANGER if error else theme.SUCCESS,
+    )
+    page.show_dialog(sb)
