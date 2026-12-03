@@ -189,7 +189,7 @@ def _reminders_dialog(
                 ft.Container(
                     expand=True,
                     alignment=ft.Alignment.CENTER,
-                    padding=ft.padding.symmetric(horizontal=6, vertical=7),
+                    padding=ft.Padding.symmetric(horizontal=6, vertical=7),
                     border_radius=999,
                     bgcolor=theme.PRIMARY if active else theme.SURFACE_ALT,
                     ink=True,
@@ -238,7 +238,7 @@ def _reminders_dialog(
                     ft.Container(
                         bgcolor=theme.SURFACE_ALT,
                         border_radius=theme.RADIUS_MD,
-                        padding=ft.padding.symmetric(horizontal=10, vertical=6),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=6),
                         content=ft.Row(
                             vertical_alignment=ft.CrossAxisAlignment.CENTER,
                             controls=[
@@ -442,7 +442,7 @@ def _export_dialog(page: ft.Page) -> None:
         return ft.Container(
             bgcolor=theme.SURFACE_ALT,
             border_radius=theme.RADIUS_MD,
-            padding=ft.padding.symmetric(horizontal=12, vertical=12),
+            padding=ft.Padding.symmetric(horizontal=12, vertical=12),
             ink=True,
             on_click=handler,
             content=ft.Row(
@@ -526,7 +526,7 @@ def _med_row(
         refresh()
 
     status_badge = ft.Container(
-        padding=ft.padding.symmetric(horizontal=8, vertical=2),
+        padding=ft.Padding.symmetric(horizontal=8, vertical=2),
         border_radius=999,
         bgcolor=theme.SUCCESS if active else theme.DIVIDER,
         content=ft.Text(t("settings.med.active") if active
@@ -545,7 +545,7 @@ def _med_row(
     return ft.Container(
         bgcolor=theme.SURFACE_ALT,
         border_radius=theme.RADIUS_MD,
-        padding=ft.padding.symmetric(horizontal=12, vertical=10),
+        padding=ft.Padding.symmetric(horizontal=12, vertical=10),
         content=ft.Row(
             controls=[
                 ft.Column(
@@ -661,7 +661,7 @@ def _med_form_dialog(
         wrap=True,
         controls=[
             ft.Container(
-                padding=ft.padding.symmetric(horizontal=9, vertical=5),
+                padding=ft.Padding.symmetric(horizontal=9, vertical=5),
                 border_radius=999,
                 bgcolor=theme.SURFACE_ALT,
                 ink=True,
@@ -842,7 +842,7 @@ def _language_dialog(page: ft.Page) -> None:
         is_selected = state["choice"] == code
         return ft.Container(
             bgcolor=theme.SURFACE_ALT if is_selected else theme.SURFACE,
-            border=ft.border.all(2 if is_selected else 1,
+            border=ft.Border.all(2 if is_selected else 1,
                                  theme.PRIMARY if is_selected else theme.DIVIDER),
             border_radius=theme.RADIUS_MD,
             padding=theme.PAD_MD,
@@ -933,7 +933,7 @@ def _resources_dialog(page: ft.Page) -> None:
         return ft.Container(
             bgcolor=theme.SURFACE_ALT,
             border_radius=theme.RADIUS_MD,
-            padding=ft.padding.symmetric(horizontal=12, vertical=10),
+            padding=ft.Padding.symmetric(horizontal=12, vertical=10),
             content=ft.Row(
                 controls=[
                     ft.Column(

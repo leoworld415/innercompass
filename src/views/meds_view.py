@@ -77,7 +77,7 @@ def open_med_hub_dialog(
             tab_bar.controls.append(
                 ft.Container(
                     expand=True,
-                    padding=ft.padding.symmetric(horizontal=6, vertical=8),
+                    padding=ft.Padding.symmetric(horizontal=6, vertical=8),
                     border_radius=theme.RADIUS_MD,
                     bgcolor=theme.PRIMARY if active else theme.SURFACE_ALT,
                     ink=True,
@@ -147,7 +147,7 @@ def open_med_hub_dialog(
                     on_click=_open_add_disp,
                     style=ft.ButtonStyle(
                         bgcolor=theme.PRIMARY,
-                        padding=ft.padding.symmetric(horizontal=10, vertical=6),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=6),
                     ),
                 ),
             ],
@@ -230,7 +230,7 @@ def open_med_hub_dialog(
                                 ),
                                 ft.Container(
                                     visible=(idx == 0),
-                                    padding=ft.padding.symmetric(horizontal=7, vertical=1),
+                                    padding=ft.Padding.symmetric(horizontal=7, vertical=1),
                                     border_radius=999,
                                     bgcolor=theme.SURFACE_ALT,
                                     content=ft.Text(
@@ -261,9 +261,9 @@ def open_med_hub_dialog(
             drug_cards.append(
                 ft.Container(
                     bgcolor=theme.SURFACE,
-                    border=ft.border.all(1, theme.DIVIDER),
+                    border=ft.Border.all(1, theme.DIVIDER),
                     border_radius=theme.RADIUS_MD,
-                    padding=ft.padding.symmetric(horizontal=12, vertical=10),
+                    padding=ft.Padding.symmetric(horizontal=12, vertical=10),
                     content=ft.Column(
                         spacing=4, tight=True,
                         controls=[
@@ -277,7 +277,7 @@ def open_med_hub_dialog(
                                         color=theme.TEXT, expand=True,
                                     ),
                                     ft.Container(
-                                        padding=ft.padding.symmetric(horizontal=7, vertical=2),
+                                        padding=ft.Padding.symmetric(horizontal=7, vertical=2),
                                         border_radius=999,
                                         bgcolor="#E4F0F4" if is_prn else "#E9F6F2",
                                         content=ft.Text(
@@ -301,7 +301,7 @@ def open_med_hub_dialog(
         notice_box = ft.Container(
             bgcolor="#FDECEA",
             border_radius=theme.RADIUS_MD,
-            padding=ft.padding.symmetric(horizontal=12, vertical=8),
+            padding=ft.Padding.symmetric(horizontal=12, vertical=8),
             content=ft.Text(
                 t("medhub.disp.footer_warning"),
                 size=11, color=theme.DANGER, weight=ft.FontWeight.W_500,
@@ -410,7 +410,7 @@ def open_med_hub_dialog(
                 _notify()
 
             type_badge = ft.Container(
-                padding=ft.padding.symmetric(horizontal=7, vertical=1),
+                padding=ft.Padding.symmetric(horizontal=7, vertical=1),
                 border_radius=999,
                 bgcolor="#E4F0F4" if is_prn else "#E9F6F2",
                 content=ft.Text(
@@ -420,7 +420,7 @@ def open_med_hub_dialog(
                 ),
             )
             status_badge = ft.Container(
-                padding=ft.padding.symmetric(horizontal=7, vertical=1),
+                padding=ft.Padding.symmetric(horizontal=7, vertical=1),
                 border_radius=999,
                 bgcolor=theme.SUCCESS if active else theme.DIVIDER,
                 content=ft.Text(
@@ -435,7 +435,7 @@ def open_med_hub_dialog(
             return ft.Container(
                 bgcolor=theme.SURFACE_ALT,
                 border_radius=theme.RADIUS_MD,
-                padding=ft.padding.symmetric(horizontal=10, vertical=8),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=8),
                 content=ft.Row(
                     controls=[
                         ft.Column(
@@ -522,9 +522,9 @@ def open_med_hub_dialog(
                 controls.append(
                     ft.Container(
                         bgcolor=theme.SURFACE,
-                        border=ft.border.all(1, theme.SUCCESS if ds.taken else theme.DIVIDER),
+                        border=ft.Border.all(1, theme.SUCCESS if ds.taken else theme.DIVIDER),
                         border_radius=theme.RADIUS_MD,
-                        padding=ft.padding.symmetric(horizontal=10, vertical=8),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
                         ink=True,
                         on_click=lambda _e, _ds=ds: _toggle_today(_ds),
                         content=ft.Row(
@@ -544,7 +544,7 @@ def open_med_hub_dialog(
                                     ],
                                 ),
                                 ft.Container(
-                                    padding=ft.padding.symmetric(horizontal=10, vertical=5),
+                                    padding=ft.Padding.symmetric(horizontal=10, vertical=5),
                                     border_radius=999,
                                     bgcolor=pill_bg,
                                     content=ft.Text(
@@ -577,7 +577,7 @@ def open_med_hub_dialog(
                         ft.Container(
                             bgcolor=theme.SURFACE_ALT,
                             border_radius=theme.RADIUS_MD,
-                            padding=ft.padding.symmetric(horizontal=10, vertical=8),
+                            padding=ft.Padding.symmetric(horizontal=10, vertical=8),
                             content=ft.Row(
                                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                                 controls=[
@@ -599,7 +599,7 @@ def open_med_hub_dialog(
                         ft.Container(
                             bgcolor=theme.SURFACE_ALT,
                             border_radius=theme.RADIUS_MD,
-                            padding=ft.padding.symmetric(horizontal=10, vertical=8),
+                            padding=ft.Padding.symmetric(horizontal=10, vertical=8),
                             content=ft.Column(
                                 spacing=4, tight=True,
                                 controls=[
@@ -736,7 +736,7 @@ def open_med_form_dialog(
                 ft.Container(
                     expand=True,
                     alignment=ft.Alignment.CENTER,
-                    padding=ft.padding.symmetric(horizontal=8, vertical=8),
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=8),
                     border_radius=theme.RADIUS_MD,
                     bgcolor=theme.PRIMARY if active else theme.SURFACE_ALT,
                     ink=True,
@@ -784,7 +784,7 @@ def open_med_form_dialog(
         spacing=6, wrap=True,
         controls=[
             ft.Container(
-                padding=ft.padding.symmetric(horizontal=9, vertical=5),
+                padding=ft.Padding.symmetric(horizontal=9, vertical=5),
                 border_radius=999,
                 bgcolor=theme.SURFACE_ALT,
                 ink=True,
@@ -1061,7 +1061,7 @@ def open_hago_import_dialog(
                         ft.Container(
                             bgcolor=theme.SURFACE_ALT,
                             border_radius=theme.RADIUS_SM,
-                            padding=ft.padding.symmetric(horizontal=8, vertical=6),
+                            padding=ft.Padding.symmetric(horizontal=8, vertical=6),
                             content=ft.Column(
                                 spacing=2, tight=True,
                                 controls=[
@@ -1072,7 +1072,7 @@ def open_hago_import_dialog(
                                                     weight=ft.FontWeight.W_600,
                                                     color=theme.TEXT, expand=True),
                                             ft.Container(
-                                                padding=ft.padding.symmetric(horizontal=6, vertical=1),
+                                                padding=ft.Padding.symmetric(horizontal=6, vertical=1),
                                                 border_radius=999,
                                                 bgcolor="#E4F0F4" if it.is_prn else "#E9F6F2",
                                                 content=ft.Text(
@@ -1172,7 +1172,7 @@ def open_hago_import_dialog(
                     ft.Container(
                         bgcolor=theme.SURFACE_ALT,
                         border_radius=theme.RADIUS_MD,
-                        padding=ft.padding.symmetric(horizontal=10, vertical=8),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
                         content=ft.Text(t("hago.tip"), size=11, color=theme.TEXT),
                     ),
                     paste_field,

@@ -57,7 +57,7 @@ def build(page: ft.Page) -> ft.Control:
         chevron = ft.Icon(ft.Icons.EXPAND_MORE, color=theme.TEXT_MUTED)
         body_container = ft.Container(
             visible=False,
-            padding=ft.padding.only(top=theme.PAD_SM),
+            padding=ft.Padding.only(top=theme.PAD_SM),
             content=body,
         )
 

@@ -335,7 +335,7 @@ def build(
                 ft.Container(
                     bgcolor=theme.SURFACE_ALT,
                     border_radius=theme.RADIUS_MD,
-                    padding=ft.padding.symmetric(horizontal=12, vertical=8),
+                    padding=ft.Padding.symmetric(horizontal=12, vertical=8),
                     content=ft.Column(
                         spacing=4,
                         tight=True,
@@ -388,7 +388,7 @@ def build(
         if prns:
             rows.append(
                 ft.Container(
-                    padding=ft.padding.only(top=4),
+                    padding=ft.Padding.only(top=4),
                     content=ft.Text(
                         t("doctor.meds.prn_heading"),
                         size=11, weight=ft.FontWeight.W_600, color=theme.PRIMARY,
@@ -401,7 +401,7 @@ def build(
                     ft.Container(
                         bgcolor=theme.SURFACE_ALT,
                         border_radius=theme.RADIUS_MD,
-                        padding=ft.padding.symmetric(horizontal=12, vertical=8),
+                        padding=ft.Padding.symmetric(horizontal=12, vertical=8),
                         content=ft.Row(
                             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                             vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -416,7 +416,7 @@ def build(
                                                         weight=ft.FontWeight.W_600,
                                                         color=theme.TEXT),
                                                 ft.Container(
-                                                    padding=ft.padding.symmetric(horizontal=6, vertical=1),
+                                                    padding=ft.Padding.symmetric(horizontal=6, vertical=1),
                                                     border_radius=999,
                                                     bgcolor="#E4F0F4",
                                                     content=ft.Text(
@@ -467,7 +467,7 @@ def build(
 
             month_row = ft.Container(
                 border_radius=theme.RADIUS_SM,
-                padding=ft.padding.symmetric(horizontal=4, vertical=3),
+                padding=ft.Padding.symmetric(horizontal=4, vertical=3),
                 ink=on_open_history is not None,
                 on_click=(
                     (lambda _e, _ym=(y, m): on_open_history(_ym, "calendar"))
@@ -615,8 +615,8 @@ def build(
                 badge = f" • {lvl.emoji} {label_for(lvl)}" if lvl else ""
                 note_items.append(
                     ft.Container(
-                        padding=ft.padding.symmetric(vertical=6),
-                        border=ft.border.only(bottom=ft.BorderSide(1, theme.SURFACE_ALT)),
+                        padding=ft.Padding.symmetric(vertical=6),
+                        border=ft.Border.only(bottom=ft.BorderSide(1, theme.SURFACE_ALT)),
                         content=ft.Column(
                             spacing=2, tight=True,
                             controls=[
@@ -659,7 +659,7 @@ def build(
         # Clinical header banner with Export Report CTA
         banner = ft.Container(
             bgcolor="#E4F0F4",
-            border=ft.border.all(1, theme.PRIMARY_SOFT),
+            border=ft.Border.all(1, theme.PRIMARY_SOFT),
             border_radius=theme.RADIUS_LG,
             padding=theme.PAD_MD,
             content=ft.Column(
@@ -689,7 +689,7 @@ def build(
                                 on_click=_export_doctor_report,
                                 style=ft.ButtonStyle(
                                     bgcolor=theme.PRIMARY,
-                                    padding=ft.padding.symmetric(horizontal=12, vertical=8),
+                                    padding=ft.Padding.symmetric(horizontal=12, vertical=8),
                                     shape=ft.RoundedRectangleBorder(radius=theme.RADIUS_MD),
                                 ),
                             ),
@@ -787,7 +787,7 @@ def build(
                     ft.Container(
                         bgcolor=bg,
                         border_radius=theme.RADIUS_MD,
-                        padding=ft.padding.symmetric(horizontal=10, vertical=8),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
                         content=ft.Row(
                             spacing=8,
                             vertical_alignment=ft.CrossAxisAlignment.START,
@@ -901,7 +901,7 @@ def build(
             ft.Container(
                 bgcolor=theme.SURFACE_ALT,
                 border_radius=theme.RADIUS_SM,
-                padding=ft.padding.symmetric(horizontal=8, vertical=6),
+                padding=ft.Padding.symmetric(horizontal=8, vertical=6),
                 content=ft.Row(
                     controls=[
                         ft.Text(t("doctor.table.col.period"), size=10,
@@ -932,8 +932,8 @@ def build(
             ad_txt = f"{b.adherence_pct}%" if b.adherence_pct is not None else "—"
             table_rows.append(
                 ft.Container(
-                    padding=ft.padding.symmetric(horizontal=8, vertical=6),
-                    border=ft.border.only(bottom=ft.BorderSide(1, theme.SURFACE_ALT)),
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=6),
+                    border=ft.Border.only(bottom=ft.BorderSide(1, theme.SURFACE_ALT)),
                     content=ft.Row(
                         controls=[
                             ft.Text(b.sublabel, size=11, color=theme.TEXT, expand=2),
@@ -961,7 +961,7 @@ def build(
                     ft.Container(
                         bgcolor=theme.SURFACE_ALT,
                         border_radius=theme.RADIUS_MD,
-                        padding=ft.padding.symmetric(horizontal=10, vertical=8),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
                         content=ft.Row(
                             vertical_alignment=ft.CrossAxisAlignment.CENTER,
                             controls=[
@@ -977,7 +977,7 @@ def build(
                                     ],
                                 ),
                                 ft.Container(
-                                    padding=ft.padding.symmetric(horizontal=8, vertical=3),
+                                    padding=ft.Padding.symmetric(horizontal=8, vertical=3),
                                     border_radius=999,
                                     bgcolor=bg,
                                     content=ft.Text(
@@ -1069,7 +1069,7 @@ def build(
             scroll=ft.ScrollMode.AUTO,
             controls=[
                 ft.Container(
-                    padding=ft.padding.symmetric(horizontal=10, vertical=5),
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=5),
                     border_radius=999,
                     bgcolor=theme.PRIMARY if flt == key else theme.SURFACE_ALT,
                     ink=True,
@@ -1141,7 +1141,7 @@ def build(
                         wrap=True, spacing=8,
                         controls=[
                             ft.Container(
-                                padding=ft.padding.symmetric(horizontal=7, vertical=2),
+                                padding=ft.Padding.symmetric(horizontal=7, vertical=2),
                                 border_radius=999,
                                 bgcolor=lvl.color if lvl else theme.DIVIDER,
                                 content=ft.Text(
@@ -1166,7 +1166,7 @@ def build(
                         med_p = f"{item.medication_name}: " if item.medication_name else ""
                         se_pills.append(
                             ft.Container(
-                                padding=ft.padding.symmetric(horizontal=7, vertical=2),
+                                padding=ft.Padding.symmetric(horizontal=7, vertical=2),
                                 border_radius=999,
                                 bgcolor=bg,
                                 content=ft.Text(
@@ -1185,7 +1185,7 @@ def build(
                     ft.Container(
                         bgcolor=theme.SURFACE_ALT,
                         border_radius=theme.RADIUS_MD,
-                        padding=ft.padding.symmetric(horizontal=10, vertical=8),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
                         content=ft.Column(spacing=4, tight=True, controls=row_items),
                     )
                 )
@@ -1238,9 +1238,9 @@ def build(
                 ft.Container(
                     expand=True,
                     bgcolor=theme.PRIMARY if active else theme.SURFACE,
-                    border=ft.border.all(1, theme.PRIMARY if active else theme.DIVIDER),
+                    border=ft.Border.all(1, theme.PRIMARY if active else theme.DIVIDER),
                     border_radius=theme.RADIUS_MD,
-                    padding=ft.padding.symmetric(horizontal=10, vertical=10),
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=10),
                     ink=True,
                     on_click=lambda _e, k=key: _set_mode(k),
                     content=ft.Row(
@@ -1265,10 +1265,10 @@ def build(
                 ft.Container(
                     expand=True,
                     alignment=ft.Alignment.CENTER,
-                    padding=ft.padding.symmetric(horizontal=8, vertical=7),
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=7),
                     border_radius=999,
                     bgcolor=theme.TEXT if active else theme.SURFACE,
-                    border=ft.border.all(1, theme.TEXT if active else theme.DIVIDER),
+                    border=ft.Border.all(1, theme.TEXT if active else theme.DIVIDER),
                     ink=True,
                     on_click=lambda _e, d=rdays: _set_range(d),
                     content=ft.Text(

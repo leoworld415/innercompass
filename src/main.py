@@ -110,10 +110,10 @@ def _build_app(page: ft.Page, stop_event: Optional[asyncio.Event] = None) -> ft.
 
         reminder_banner.visible = True
         reminder_banner.bgcolor = "#FDECEA"
-        reminder_banner.border = ft.border.only(
+        reminder_banner.border = ft.Border.only(
             bottom=ft.BorderSide(1, "#E8B9AC")
         )
-        reminder_banner.padding = ft.padding.symmetric(horizontal=14, vertical=8)
+        reminder_banner.padding = ft.Padding.symmetric(horizontal=14, vertical=8)
         reminder_banner.content = ft.Row(
             spacing=8,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -139,7 +139,7 @@ def _build_app(page: ft.Page, stop_event: Optional[asyncio.Event] = None) -> ft.
                     on_click=_take_due,
                     style=ft.ButtonStyle(
                         bgcolor=theme.DANGER,
-                        padding=ft.padding.symmetric(horizontal=10, vertical=6),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=6),
                         shape=ft.RoundedRectangleBorder(radius=theme.RADIUS_MD),
                     ),
                 ),
@@ -160,7 +160,7 @@ def _build_app(page: ft.Page, stop_event: Optional[asyncio.Event] = None) -> ft.
                 ft.Container(
                     bgcolor=theme.SURFACE_ALT,
                     border_radius=theme.RADIUS_MD,
-                    padding=ft.padding.symmetric(horizontal=10, vertical=8),
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=8),
                     content=ft.Row(
                         spacing=8,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -403,7 +403,7 @@ def _build_pin_lock(page: ft.Page, on_unlock) -> ft.Control:
                     on_click=try_unlock,
                     style=ft.ButtonStyle(
                         bgcolor=theme.PRIMARY,
-                        padding=ft.padding.symmetric(horizontal=32, vertical=14),
+                        padding=ft.Padding.symmetric(horizontal=32, vertical=14),
                         shape=ft.RoundedRectangleBorder(radius=theme.RADIUS_MD),
                     ),
                 ),
@@ -474,4 +474,4 @@ def main(page: ft.Page) -> None:
 
 
 if __name__ == "__main__":
-    ft.app(target=main)
+    ft.run(main)

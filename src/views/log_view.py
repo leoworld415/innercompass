@@ -55,7 +55,7 @@ def build(
     date_label = ft.Text("", size=14, weight=ft.FontWeight.W_600,
                          color=theme.TEXT)
     today_chip = ft.Container(
-        padding=ft.padding.symmetric(horizontal=8, vertical=2),
+        padding=ft.Padding.symmetric(horizontal=8, vertical=2),
         border_radius=999,
         bgcolor=theme.SUCCESS,
         visible=True,
@@ -71,7 +71,7 @@ def build(
     past_notice = ft.Container(
         bgcolor=theme.SURFACE_ALT,
         border_radius=theme.RADIUS_MD,
-        padding=ft.padding.symmetric(horizontal=12, vertical=6),
+        padding=ft.Padding.symmetric(horizontal=12, vertical=6),
         visible=False,
         content=ft.Row(
             spacing=8,
@@ -311,7 +311,7 @@ def build(
                                 size=12, weight=ft.FontWeight.W_600, color=theme.TEXT,
                             ),
                             ft.Container(
-                                padding=ft.padding.symmetric(horizontal=7, vertical=2),
+                                padding=ft.Padding.symmetric(horizontal=7, vertical=2),
                                 border_radius=999,
                                 bgcolor=bg,
                                 content=ft.Text(sev_lbl, size=10,
@@ -328,8 +328,8 @@ def build(
                     ft.Container(
                         bgcolor=theme.SURFACE,
                         border_radius=theme.RADIUS_MD,
-                        border=ft.border.all(1, theme.DIVIDER),
-                        padding=ft.padding.symmetric(horizontal=10, vertical=8),
+                        border=ft.Border.all(1, theme.DIVIDER),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
                         content=ft.Row(
                             vertical_alignment=ft.CrossAxisAlignment.CENTER,
                             controls=[
@@ -474,7 +474,7 @@ def build(
                     else:
                         bell_icon = ft.Icons.NOTIFICATIONS_OFF_OUTLINED
                     status_pill = ft.Container(
-                        padding=ft.padding.symmetric(horizontal=8, vertical=2),
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=2),
                         border_radius=999,
                         bgcolor=st_bg,
                         content=ft.Row(
@@ -493,7 +493,7 @@ def build(
                     )
                 elif is_prn and not taken:
                     status_pill = ft.Container(
-                        padding=ft.padding.symmetric(horizontal=8, vertical=2),
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=2),
                         border_radius=999,
                         bgcolor="#E4F0F4",
                         content=ft.Text(t("med.badge.prn"), size=10,
@@ -523,7 +523,7 @@ def build(
 
                 trailing_controls.append(
                     ft.Container(
-                        padding=ft.padding.symmetric(horizontal=10, vertical=6),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=6),
                         border_radius=999,
                         bgcolor=theme.SUCCESS if taken else (
                             theme.DANGER if is_due_today else theme.SURFACE_ALT
@@ -562,7 +562,7 @@ def build(
                             ),
                             ft.Container(
                                 visible=is_prn,
-                                padding=ft.padding.symmetric(horizontal=6, vertical=1),
+                                padding=ft.Padding.symmetric(horizontal=6, vertical=1),
                                 border_radius=999,
                                 bgcolor="#E4F0F4",
                                 content=ft.Text(t("med.badge.prn"), size=9,
@@ -580,13 +580,13 @@ def build(
                     ft.Container(
                         bgcolor=theme.SURFACE,
                         border_radius=theme.RADIUS_MD,
-                        border=ft.border.all(
+                        border=ft.Border.all(
                             1.5 if is_due_today else 1,
                             theme.DANGER if is_due_today else (
                                 theme.SUCCESS if taken else theme.DIVIDER
                             ),
                         ),
-                        padding=ft.padding.symmetric(horizontal=12, vertical=10),
+                        padding=ft.Padding.symmetric(horizontal=12, vertical=10),
                         ink=True,
                         on_click=lambda _e, _id=mid, _n=mname, _t=taken: _toggle_med(_id, _n, not _t),
                         content=ft.Row(
@@ -619,12 +619,12 @@ def build(
         def render_mood_button(level: MoodLevel) -> ft.Container:
             selected = state["mood"] == level.score
             return ft.Container(
-                padding=ft.padding.symmetric(horizontal=6, vertical=12),
+                padding=ft.Padding.symmetric(horizontal=6, vertical=12),
                 border_radius=theme.RADIUS_MD,
                 ink=True,
                 on_click=lambda e, lvl=level: select_mood(lvl.score),
                 bgcolor=level.color if selected else theme.SURFACE,
-                border=ft.border.all(
+                border=ft.Border.all(
                     2 if selected else 1,
                     level.color if selected else theme.DIVIDER,
                 ),
@@ -737,7 +737,7 @@ def build(
             on_click=save,
             style=ft.ButtonStyle(
                 bgcolor=theme.PRIMARY,
-                padding=ft.padding.symmetric(horizontal=18, vertical=14),
+                padding=ft.Padding.symmetric(horizontal=18, vertical=14),
                 shape=ft.RoundedRectangleBorder(radius=theme.RADIUS_MD),
             ),
         )
@@ -832,7 +832,7 @@ def build(
     date_pill = ft.Container(
         bgcolor=theme.SURFACE,
         border_radius=theme.RADIUS_MD,
-        padding=ft.padding.symmetric(horizontal=12, vertical=8),
+        padding=ft.Padding.symmetric(horizontal=12, vertical=8),
         ink=True,
         on_click=open_picker,
         content=ft.Row(
@@ -885,9 +885,9 @@ def build(
 
     backfill_btn = ft.Container(
         bgcolor=theme.SURFACE,
-        border=ft.border.all(1, theme.PRIMARY_SOFT),
+        border=ft.Border.all(1, theme.PRIMARY_SOFT),
         border_radius=999,
-        padding=ft.padding.symmetric(horizontal=12, vertical=7),
+        padding=ft.Padding.symmetric(horizontal=12, vertical=7),
         ink=True,
         on_click=_open_backfill,
         content=ft.Row(
@@ -1018,7 +1018,7 @@ def open_backfill_dialog(
                 ft.Container(
                     expand=True,
                     alignment=ft.Alignment.CENTER,
-                    padding=ft.padding.symmetric(horizontal=6, vertical=6),
+                    padding=ft.Padding.symmetric(horizontal=6, vertical=6),
                     border_radius=999,
                     bgcolor=theme.PRIMARY if active else theme.SURFACE_ALT,
                     ink=True,
@@ -1055,7 +1055,7 @@ def open_backfill_dialog(
                         width=32, height=32,
                         border_radius=theme.RADIUS_SM,
                         bgcolor=theme.SURFACE,
-                        border=ft.border.all(1, theme.DIVIDER),
+                        border=ft.Border.all(1, theme.DIVIDER),
                         alignment=ft.Alignment.CENTER,
                         ink=True,
                         tooltip=f"{label_for(lvl)} ({lvl.score})",
@@ -1068,7 +1068,7 @@ def open_backfill_dialog(
                     ft.Container(
                         bgcolor=theme.SURFACE_ALT,
                         border_radius=theme.RADIUS_MD,
-                        padding=ft.padding.symmetric(horizontal=10, vertical=8),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
                         content=ft.Column(
                             spacing=6, tight=True,
                             controls=[
@@ -1145,7 +1145,7 @@ def open_backfill_dialog(
 
 def _section_title(text: str) -> ft.Control:
     return ft.Container(
-        padding=ft.padding.only(top=theme.PAD_SM, bottom=2),
+        padding=ft.Padding.only(top=theme.PAD_SM, bottom=2),
         content=ft.Text(text, size=13, weight=ft.FontWeight.W_600,
                         color=theme.TEXT_MUTED),
     )
@@ -1193,7 +1193,7 @@ def _open_side_effect_dialog(
             warn_box.visible = True
             warn_box.bgcolor = "#FDECEA"
             warn_box.border_radius = theme.RADIUS_MD
-            warn_box.padding = ft.padding.symmetric(horizontal=10, vertical=8)
+            warn_box.padding = ft.Padding.symmetric(horizontal=10, vertical=8)
             warn_box.content = ft.Row(
                 spacing=6,
                 vertical_alignment=ft.CrossAxisAlignment.START,
@@ -1228,7 +1228,7 @@ def _open_side_effect_dialog(
             active = dlg_state["med_id"] == mid_val
             med_row.controls.append(
                 ft.Container(
-                    padding=ft.padding.symmetric(horizontal=9, vertical=5),
+                    padding=ft.Padding.symmetric(horizontal=9, vertical=5),
                     border_radius=999,
                     bgcolor=theme.PRIMARY if active else theme.SURFACE_ALT,
                     ink=True,
@@ -1264,11 +1264,11 @@ def _open_side_effect_dialog(
             fg = "#FFFFFF" if active else (theme.DANGER if p.urgent else theme.TEXT)
             chips_row.controls.append(
                 ft.Container(
-                    padding=ft.padding.symmetric(horizontal=10, vertical=6),
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=6),
                     border_radius=999,
                     bgcolor=bg,
                     border=(
-                        ft.border.all(1, theme.DANGER)
+                        ft.Border.all(1, theme.DANGER)
                         if (p.urgent and not active) else None
                     ),
                     ink=True,
@@ -1297,7 +1297,7 @@ def _open_side_effect_dialog(
                 ft.Container(
                     expand=True,
                     alignment=ft.Alignment.CENTER,
-                    padding=ft.padding.symmetric(horizontal=8, vertical=8),
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=8),
                     border_radius=theme.RADIUS_MD,
                     bgcolor=fg_soft if active else bg_soft,
                     ink=True,

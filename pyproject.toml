@@ -12,13 +12,13 @@
 
 [project]
 name = "innercompass"
-version = "0.2.0"
+version = "0.2.1"
 description = "Local-first Bipolar Disorder tracking & clinical review app."
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Leo Choi", email = "leoworld415@gmail.com" }]
 dependencies = [
-    "flet>=0.28.0",
+    "flet==0.84.0",
     "sqlalchemy>=2.0",
 ]
 

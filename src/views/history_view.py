@@ -102,9 +102,9 @@ def build(
                 ft.Container(
                     expand=True,
                     bgcolor=theme.PRIMARY if active else theme.SURFACE,
-                    border=ft.border.all(1, theme.PRIMARY if active else theme.DIVIDER),
+                    border=ft.Border.all(1, theme.PRIMARY if active else theme.DIVIDER),
                     border_radius=theme.RADIUS_MD,
-                    padding=ft.padding.symmetric(horizontal=12, vertical=10),
+                    padding=ft.Padding.symmetric(horizontal=12, vertical=10),
                     ink=True,
                     on_click=lambda _e, k=key: _set_mode(k),
                     content=ft.Row(
@@ -147,10 +147,10 @@ def build(
             pills.append(
                 ft.Container(
                     width=56,
-                    padding=ft.padding.symmetric(horizontal=6, vertical=8),
+                    padding=ft.Padding.symmetric(horizontal=6, vertical=8),
                     border_radius=theme.RADIUS_MD,
                     bgcolor=theme.PRIMARY if selected else theme.SURFACE,
-                    border=ft.border.all(
+                    border=ft.Border.all(
                         1.5 if selected else 1,
                         theme.PRIMARY if selected else theme.DIVIDER,
                     ),
@@ -170,7 +170,7 @@ def build(
                             ft.Container(
                                 width=10, height=10, border_radius=5,
                                 bgcolor=dot_color,
-                                border=(ft.border.all(1, "#FFFFFF") if selected else None),
+                                border=(ft.Border.all(1, "#FFFFFF") if selected else None),
                             ),
                             ft.Text(
                                 str(b.days_logged),
@@ -268,10 +268,10 @@ def build(
                     fg = theme.DIVIDER
 
                 border = (
-                    ft.border.all(2.5, theme.TEXT)
+                    ft.Border.all(2.5, theme.TEXT)
                     if is_selected
                     else (
-                        ft.border.all(1.5, theme.PRIMARY)
+                        ft.Border.all(1.5, theme.PRIMARY)
                         if d == today
                         else None
                     )
@@ -409,7 +409,7 @@ def build(
         else:
             lvl = by_score(rec.mood_score)
             mood_chip = ft.Container(
-                padding=ft.padding.symmetric(horizontal=10, vertical=5),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=5),
                 border_radius=999,
                 bgcolor=lvl.color if lvl else theme.PRIMARY,
                 content=ft.Text(
@@ -426,7 +426,7 @@ def build(
                 and rec.sleep_hours < SHORT_SLEEP_THRESHOLD
             )
             sleep_chip = ft.Container(
-                padding=ft.padding.symmetric(horizontal=10, vertical=5),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=5),
                 border_radius=999,
                 bgcolor="#FDECEA" if sleep_is_low else theme.SURFACE_ALT,
                 content=ft.Text(
@@ -504,7 +504,7 @@ def build(
                     txt += f" — {item.notes}"
                 se_chips.append(
                     ft.Container(
-                        padding=ft.padding.symmetric(horizontal=8, vertical=4),
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=4),
                         border_radius=theme.RADIUS_SM,
                         bgcolor=bg,
                         content=ft.Text(txt, size=11, weight=ft.FontWeight.W_500, color=fg),
@@ -524,7 +524,7 @@ def build(
         if on_edit_date is not None and earliest_allowed <= d <= today:
             body_controls.append(
                 ft.Container(
-                    padding=ft.padding.only(top=4),
+                    padding=ft.Padding.only(top=4),
                     content=ft.FilledButton(
                         content=ft.Text(action_label, weight=ft.FontWeight.W_600),
                         icon=ft.Icons.EDIT_NOTE,
@@ -606,7 +606,7 @@ def build(
 
         meta_chips: list[ft.Control] = [
             ft.Container(
-                padding=ft.padding.symmetric(horizontal=8, vertical=3),
+                padding=ft.Padding.symmetric(horizontal=8, vertical=3),
                 border_radius=999,
                 bgcolor=lvl.color if lvl else theme.DIVIDER,
                 content=ft.Text(
@@ -616,7 +616,7 @@ def build(
                 ),
             ),
             ft.Container(
-                padding=ft.padding.symmetric(horizontal=8, vertical=3),
+                padding=ft.Padding.symmetric(horizontal=8, vertical=3),
                 border_radius=999,
                 bgcolor="#FDECEA" if sleep_low else theme.SURFACE_ALT,
                 content=ft.Text(
@@ -630,7 +630,7 @@ def build(
             all_taken = rec.meds_taken == rec.meds_total
             meta_chips.append(
                 ft.Container(
-                    padding=ft.padding.symmetric(horizontal=8, vertical=3),
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=3),
                     border_radius=999,
                     bgcolor=theme.SURFACE_ALT,
                     content=ft.Text(
@@ -664,7 +664,7 @@ def build(
                 med_p = f"{item.medication_name}: " if item.medication_name else ""
                 se_pills.append(
                     ft.Container(
-                        padding=ft.padding.symmetric(horizontal=7, vertical=2),
+                        padding=ft.Padding.symmetric(horizontal=7, vertical=2),
                         border_radius=999,
                         bgcolor=bg,
                         content=ft.Text(
@@ -706,10 +706,10 @@ def build(
             active = state["filter"] == fkey
             filter_row.controls.append(
                 ft.Container(
-                    padding=ft.padding.symmetric(horizontal=10, vertical=6),
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=6),
                     border_radius=999,
                     bgcolor=theme.PRIMARY if active else theme.SURFACE,
-                    border=ft.border.all(1, theme.PRIMARY if active else theme.DIVIDER),
+                    border=ft.Border.all(1, theme.PRIMARY if active else theme.DIVIDER),
                     ink=True,
                     on_click=lambda _e, k=fkey: _set_filter(k),
                     content=ft.Text(
@@ -756,7 +756,7 @@ def build(
                 timeline_list.controls.append(
                     ft.Container(
                         alignment=ft.Alignment.CENTER,
-                        padding=ft.padding.symmetric(vertical=8),
+                        padding=ft.Padding.symmetric(vertical=8),
                         content=ft.OutlinedButton(
                             content=ft.Text(t("history.timeline.load_more")),
                             on_click=_load_more,
@@ -843,9 +843,9 @@ def build(
 
     backfill_pill = ft.Container(
         bgcolor=theme.SURFACE,
-        border=ft.border.all(1, theme.PRIMARY_SOFT),
+        border=ft.Border.all(1, theme.PRIMARY_SOFT),
         border_radius=999,
-        padding=ft.padding.symmetric(horizontal=12, vertical=7),
+        padding=ft.Padding.symmetric(horizontal=12, vertical=7),
         ink=True,
         on_click=_open_backfill_from_history,
         content=ft.Row(
