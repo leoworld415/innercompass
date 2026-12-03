@@ -340,19 +340,24 @@ def _reminders_dialog(
                     meds_col,
                     ft.Divider(height=1, color=theme.DIVIDER),
                     ft.Row(
-                        spacing=8,
+                        controls=[
+                            ft.FilledButton(
+                                content=ft.Text(t("settings.reminders.ics_btn"), size=12,
+                                                weight=ft.FontWeight.W_600),
+                                icon=ft.Icons.EVENT_REPEAT,
+                                on_click=_export_ics,
+                                expand=True,
+                                style=ft.ButtonStyle(bgcolor=theme.PRIMARY),
+                            ),
+                        ],
+                    ),
+                    ft.Row(
                         controls=[
                             ft.OutlinedButton(
                                 content=ft.Text(t("settings.reminders.test_btn"), size=12),
                                 icon=ft.Icons.NOTIFICATIONS_ACTIVE_OUTLINED,
                                 on_click=_test_alert,
-                            ),
-                            ft.FilledButton(
-                                content=ft.Text(t("settings.reminders.ics_btn"), size=11),
-                                icon=ft.Icons.EVENT_REPEAT,
-                                on_click=_export_ics,
                                 expand=True,
-                                style=ft.ButtonStyle(bgcolor=theme.PRIMARY),
                             ),
                         ],
                     ),

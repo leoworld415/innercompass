@@ -1,10 +1,14 @@
 """Smart importer for Hong Kong Hospital Authority (HA Go) dispensing records.
 
-Supports 100% offline import on Android (e.g. Samsung Galaxy S25+ Gallery /
+Supports 100% offline import on Android (e.g. Samsung Galaxy S25+ Gallery [T] /
 Circle-to-Search text copy) and desktop:
 1. **Paste HA Go text** — parses real HA Go 「配藥紀錄」 text copied directly
-   from screenshots, handling wrapped drug names, clinic headers, Chinese dates,
-   regular vs PRN (「需要時」) detection, dosage extraction, and meal/time hints.
+   from screenshots, handling:
+   - wrapped or single-line drug names (uppercase OR mixed/title case)
+   - drug name + Chinese instructions merged onto the same line by OCR
+   - clinic headers wrapped across lines, Chinese/ISO/DMY dates
+   - phone status-bar & navigation-bar OCR noise
+   - regular vs PRN (「需要時」) detection, dosage extraction, and meal/time hints
 2. **Import from file (`.txt`, `.json`, `.csv`)** — supports plain HA Go text,
    structured JSON transfer files, and InnerCompass full CSV backups.
 """
@@ -46,9 +50,9 @@ _NOISE_PATTERNS = [
     re.compile(r"^最新紀錄\s+所有紀錄$"),
     re.compile(r"^如有疑問.*"),
     re.compile(r"^人員查詢[。.]?$"),
-    re.compile(r"^\d{1,2}:\d{2}(\s+.*)?$"),             # phone status bar clock e.g. 11:19 29° csl.
-    re.compile(r"^(\d{1,3}%?|csl\.?|5G|4G|LTE|Wi-?Fi)$", re.IGNORECASE),
-    re.compile(r"^[<>○◯□△|•·\s]+$"),
+    re.compile(r"^\d{1,2}:\d{2}(\s+.*)?$"),
+    re.compile(r"^(\d{1,3}%?|csl\.?|5G|4G|LTE|Wi-?Fi|VoLTE)$", re.IGNORECASE),
+    re.compile(r"^[<>○◯□△|•·\s\d]{1,6}$"),
 ]
 
 _CN_DATE_RE = re.compile(r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日")
@@ -60,8 +64,13 @@ _CLINIC_HINT_RE = re.compile(
     re.IGNORECASE,
 )
 
+_INSTRUCTION_START_RE = re.compile(
+    r"(口服|外用|吸入|注射|每日|每天|每次|早上|中午|晚上|晚餐|早餐|午餐|睡前|需要時|有需要|必要時|"
+    r"飯前|飯後|餐前|餐後|飽肚|空肚)",
+)
+
 _INSTRUCTION_HINT_RE = re.compile(
-    r"(口服|外用|每日|每天|每次|早上|中午|晚上|晚餐|早餐|午餐|睡前|需要時|有需要|"
+    r"(口服|外用|吸入|每日|每天|每次|早上|中午|晚上|晚餐|早餐|午餐|睡前|需要時|有需要|"
     r"一粒|兩粒|半粒|三粒|一包|滴|噴|餐前|餐後|飯前|飯後|"
     r"\bTAKE\b|\bORAL\b|\bDAILY\b|\bPRN\b|\bAS NEEDED\b|\bNIGHT\b|\bMORNING\b)",
     re.IGNORECASE,
@@ -74,6 +83,13 @@ _PRN_RE = re.compile(
 
 _STRENGTH_RE = re.compile(
     r"\b\d+(?:\.\d+)?\s*(?:MG|MCG|UG|G|ML|IU|%)(?:\s*/\s*\d+(?:\.\d+)?\s*(?:MG|MCG|G|ML))?\b",
+    re.IGNORECASE,
+)
+
+_PHARMA_FORM_RE = re.compile(
+    r"\b(TAB|TABLET|TABS|CAP|CAPSULE|EXTENDED\s+RELEASE|MODIFIED\s+RELEASE|"
+    r"XR|ER|SR|CR|MR|FUMARATE|HYDROCHLORIDE|HCL|SODIUM|MALEATE|SULPHATE|SULFATE|"
+    r"SYRUP|SOLUTION|SUSPENSION|CREAM|OINTMENT|INHALER|SPRAY|DROPS|PATCH)\b",
     re.IGNORECASE,
 )
 
@@ -112,22 +128,37 @@ def _extract_date(text: str) -> Optional[date]:
     return None
 
 
-def _looks_like_drug_line(line: str) -> bool:
-    """True when a line looks like an HA uppercase English drug label / continuation."""
+def _split_inline_drug_and_instr(line: str) -> list[str]:
+    """If OCR merges a Latin drug name and Chinese instructions onto one line, split them."""
     s = line.strip()
     if not s:
+        return []
+    m = _INSTRUCTION_START_RE.search(s)
+    if m and m.start() >= 4:
+        left = s[: m.start()].strip(" -•·:：")
+        right = s[m.start():].strip()
+        if left and right and not re.search(r"[\u4e00-\u9fff]", left) and re.search(r"[A-Za-z]{3,}", left):
+            return [left, right]
+    return [s]
+
+
+def _looks_like_drug_line(line: str, next_line: Optional[str] = None) -> bool:
+    """True when a line looks like an HA drug name (uppercase, pharma terms, or followed by dosing)."""
+    s = line.strip()
+    if not s or len(s) < 3:
         return False
-    # Exclude lines with Chinese characters (instructions / clinic headers)
     if re.search(r"[\u4e00-\u9fff]", s):
         return False
     letters = [c for c in s if c.isalpha()]
-    if not letters:
+    if len(letters) < 2:
         return False
-    upper_ratio = sum(1 for c in letters if c.isupper()) / len(letters)
-    # Drug lines on HA Go are uppercase Latin + digits + MG/TAB/CAP/XR/etc.
-    if upper_ratio >= 0.75 and len(s) >= 4:
+    if _STRENGTH_RE.search(s) or _PHARMA_FORM_RE.search(s):
         return True
-    if _STRENGTH_RE.search(s):
+    upper_ratio = sum(1 for c in letters if c.isupper()) / len(letters)
+    if upper_ratio >= 0.65 and len(letters) >= 4:
+        return True
+    # Fallback: Latin drug name in mixed/title case immediately followed by dosing instructions
+    if next_line and _INSTRUCTION_HINT_RE.search(next_line) and len(letters) >= 4:
         return True
     return False
 
@@ -135,13 +166,16 @@ def _looks_like_drug_line(line: str) -> bool:
 def _looks_like_drug_continuation(line: str) -> bool:
     """True when a line is the wrapped 2nd line of a drug name (e.g. 'TAB 50MG', '10MG/1000MG')."""
     s = line.strip()
-    if not _looks_like_drug_line(s):
+    if not s or re.search(r"[\u4e00-\u9fff]", s):
         return False
-    # Starts with dosage form or strength
+    if _INSTRUCTION_HINT_RE.search(s) and not _PHARMA_FORM_RE.search(s) and not _STRENGTH_RE.search(s):
+        return False
+    if _STRENGTH_RE.search(s) or _PHARMA_FORM_RE.search(s):
+        return True
     if re.match(r"^(TAB|TABLET|CAP|CAPSULE|XR|ER|SR|CR|SYRUP|INJ|\d)", s, re.IGNORECASE):
         return True
-    # Short uppercase continuation line without instruction keywords
-    if len(s) <= 22 and not _INSTRUCTION_HINT_RE.search(s):
+    letters = [c for c in s if c.isalpha()]
+    if letters and (sum(1 for c in letters if c.isupper()) / len(letters)) >= 0.7 and len(s) <= 24:
         return True
     return False
 
@@ -176,8 +210,12 @@ def _infer_dosage(drug_name: str, instructions: str) -> str:
 
 def parse_hago_text(raw_text: str) -> ParsedDispensing:
     """Parse pasted HA Go 「配藥紀錄」 text into a structured ParsedDispensing."""
-    raw_lines = [ln.strip() for ln in (raw_text or "").splitlines()]
-    lines = [ln for ln in raw_lines if not _is_noise(ln)]
+    expanded_lines: list[str] = []
+    for raw_ln in (raw_text or "").splitlines():
+        for part in _split_inline_drug_and_instr(raw_ln):
+            if not _is_noise(part):
+                expanded_lines.append(part)
+    lines = expanded_lines
 
     found_date: Optional[date] = None
     clinic_parts: list[str] = []
@@ -186,20 +224,19 @@ def parse_hago_text(raw_text: str) -> ParsedDispensing:
     i = 0
     while i < len(lines):
         ln = lines[i]
+        nxt_ln = lines[i + 1] if (i + 1 < len(lines)) else None
 
-        # 1. Check for date + clinic header line (e.g. "2026年8月26日 李嘉誠專科診所/ 精神")
+        # 1. Date + optional clinic header line
         dt = _extract_date(ln)
         if dt is not None:
             if found_date is None:
                 found_date = dt
-            # Strip date & weekday prefix to check if clinic name is on the same line
             remainder = _CN_DATE_RE.sub("", ln)
             remainder = _ISO_DATE_RE.sub("", remainder)
             remainder = _DMY_DATE_RE.sub("", remainder)
             remainder = re.sub(r"星期[一二三四五六日天]", "", remainder).strip(" -|/")
             if remainder and not _is_noise(remainder) and _CLINIC_HINT_RE.search(remainder):
                 clinic_parts = [remainder]
-                # Check if next line is wrapped continuation of clinic (e.g. "科-成人科" / "科-普通科2組")
                 if (
                     i + 1 < len(lines)
                     and not _looks_like_drug_line(lines[i + 1])
@@ -213,7 +250,7 @@ def parse_hago_text(raw_text: str) -> ParsedDispensing:
             continue
 
         # 2. Standalone clinic line before medications
-        if not items and not clinic_parts and _CLINIC_HINT_RE.search(ln) and not _looks_like_drug_line(ln):
+        if not items and not clinic_parts and _CLINIC_HINT_RE.search(ln) and not _looks_like_drug_line(ln, nxt_ln):
             clinic_parts.append(ln)
             if (
                 i + 1 < len(lines)
@@ -227,28 +264,28 @@ def parse_hago_text(raw_text: str) -> ParsedDispensing:
             i += 1
             continue
 
-        # 3. Drug block: 1+ uppercase drug lines followed by 0+ instruction lines
-        if _looks_like_drug_line(ln):
+        # 3. Drug block: 1+ drug lines followed by 0+ instruction lines
+        if _looks_like_drug_line(ln, nxt_ln):
             name_parts = [ln]
             while i + 1 < len(lines) and _looks_like_drug_continuation(lines[i + 1]):
                 i += 1
                 name_parts.append(lines[i])
-            drug_name = " ".join(name_parts)
-            drug_name = re.sub(r"\s+", " ", drug_name).strip()
+            drug_name = re.sub(r"\s+", " ", " ".join(name_parts)).strip()
 
             instr_parts: list[str] = []
-            while (
-                i + 1 < len(lines)
-                and not _looks_like_drug_line(lines[i + 1])
-                and _extract_date(lines[i + 1]) is None
-                and (_INSTRUCTION_HINT_RE.search(lines[i + 1]) or not _CLINIC_HINT_RE.search(lines[i + 1]))
-            ):
-                nxt = lines[i + 1]
-                # Stop if we hit a clear footer or unrelated short line after already collecting an instruction
-                if instr_parts and not _INSTRUCTION_HINT_RE.search(nxt):
+            while i + 1 < len(lines):
+                cand = lines[i + 1]
+                cand_next = lines[i + 2] if (i + 2 < len(lines)) else None
+                if _extract_date(cand) is not None or _looks_like_drug_line(cand, cand_next):
                     break
-                i += 1
-                instr_parts.append(nxt)
+                if _INSTRUCTION_HINT_RE.search(cand):
+                    i += 1
+                    instr_parts.append(cand)
+                elif not instr_parts and not _CLINIC_HINT_RE.search(cand):
+                    i += 1
+                    instr_parts.append(cand)
+                else:
+                    break
 
             instr = " ".join(instr_parts).strip()
             is_prn = bool(_PRN_RE.search(instr))
@@ -269,7 +306,6 @@ def parse_hago_text(raw_text: str) -> ParsedDispensing:
         i += 1
 
     clinic_str = "".join(clinic_parts).strip() if clinic_parts else "HA Go 專科門診"
-    # Clean spacing around "/"
     clinic_str = re.sub(r"\s*/\s*", " / ", clinic_str)
 
     return ParsedDispensing(
@@ -512,8 +548,7 @@ def commit_hago_import(
 
 
 def export_hago_bundle_json_bytes() -> bytes:
-    """Export all dispensing records & active medications as a portable JSON file
-    (ideal for transferring PC -> Samsung S25+ in 1 tap!)."""
+    """Export all dispensing records & active medications as a portable JSON file."""
     with get_session() as s:
         recs = (
             s.query(DispensingRecord)

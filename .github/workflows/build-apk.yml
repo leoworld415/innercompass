@@ -62,7 +62,7 @@ jobs:
               --no-rich-output \
               --yes \
               --skip-flutter-doctor \
-              --build-version 0.2.1 \
+              --build-version 0.2.2 \
               --build-number "${{ github.run_number }}"
           else
             flet build apk \
@@ -70,7 +70,7 @@ jobs:
               --no-rich-output \
               --yes \
               --skip-flutter-doctor \
-              --build-version 0.2.1 \
+              --build-version 0.2.2 \
               --build-number "${{ github.run_number }}"
           fi
           ls -lh build/apk/

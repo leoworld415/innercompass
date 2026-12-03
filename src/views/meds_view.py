@@ -130,25 +130,30 @@ def open_med_hub_dialog(
                 ),
             )
 
-        top_bar = ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        top_bar = ft.Column(
             spacing=6,
+            tight=True,
             controls=[
-                ft.OutlinedButton(
-                    content=ft.Text(t("hago.btn"), size=11, weight=ft.FontWeight.W_600),
-                    icon=ft.Icons.UPLOAD_FILE_OUTLINED,
-                    on_click=_open_import_hago,
-                    expand=True,
+                ft.Row(
+                    controls=[
+                        ft.FilledButton(
+                            content=ft.Text(t("hago.btn"), size=12, weight=ft.FontWeight.W_600),
+                            icon=ft.Icons.UPLOAD_FILE_OUTLINED,
+                            on_click=_open_import_hago,
+                            expand=True,
+                            style=ft.ButtonStyle(bgcolor=theme.PRIMARY),
+                        ),
+                    ],
                 ),
-                ft.FilledButton(
-                    content=ft.Text(t("medhub.disp.add_btn"), size=11),
-                    icon=ft.Icons.ADD,
-                    on_click=_open_add_disp,
-                    style=ft.ButtonStyle(
-                        bgcolor=theme.PRIMARY,
-                        padding=ft.Padding.symmetric(horizontal=10, vertical=6),
-                    ),
+                ft.Row(
+                    controls=[
+                        ft.OutlinedButton(
+                            content=ft.Text(t("medhub.disp.add_btn"), size=12),
+                            icon=ft.Icons.ADD,
+                            on_click=_open_add_disp,
+                            expand=True,
+                        ),
+                    ],
                 ),
             ],
         )
@@ -1008,17 +1013,24 @@ def open_hago_import_dialog(
         label=t("hago.paste_label"),
         hint_text=t("hago.paste_hint"),
         multiline=True,
-        min_lines=5,
-        max_lines=8,
+        min_lines=4,
+        max_lines=6,
         border_radius=theme.RADIUS_MD,
         filled=True,
         fill_color=theme.SURFACE,
     )
-    sync_cb = ft.Checkbox(
-        label=t("hago.sync_meds_cb"),
+    sync_checkbox = ft.Checkbox(
         value=True,
         fill_color=theme.PRIMARY,
         on_change=lambda e: imp_state.__setitem__("sync_meds", bool(e.control.value)),
+    )
+    sync_cb = ft.Row(
+        spacing=4,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        controls=[
+            sync_checkbox,
+            ft.Text(t("hago.sync_meds_cb"), size=12, color=theme.TEXT, expand=True),
+        ],
     )
     err = ft.Text("", color=theme.DANGER, size=12)
     preview_col = ft.Column(spacing=6, tight=True)
@@ -1177,20 +1189,24 @@ def open_hago_import_dialog(
                     ),
                     paste_field,
                     ft.Row(
-                        spacing=6,
                         controls=[
                             ft.FilledButton(
-                                content=ft.Text(t("hago.parse_btn"), size=11,
+                                content=ft.Text(t("hago.parse_btn"), size=13,
                                                 weight=ft.FontWeight.W_600),
                                 icon=ft.Icons.AUTO_AWESOME,
                                 on_click=_on_parse_click,
                                 expand=True,
                                 style=ft.ButtonStyle(bgcolor=theme.PRIMARY),
                             ),
+                        ],
+                    ),
+                    ft.Row(
+                        controls=[
                             ft.OutlinedButton(
-                                content=ft.Text(t("hago.file_btn"), size=11),
+                                content=ft.Text(t("hago.file_btn"), size=12),
                                 icon=ft.Icons.FOLDER_OPEN_OUTLINED,
                                 on_click=_on_pick_file,
+                                expand=True,
                             ),
                         ],
                     ),

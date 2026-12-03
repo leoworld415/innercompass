@@ -1103,11 +1103,18 @@ def open_backfill_dialog(
                 )
         _safe_update(list_col)
 
-    auto_meds_cb = ft.Checkbox(
-        label=t("backfill.auto_meds"),
+    auto_meds_checkbox = ft.Checkbox(
         value=False,
         fill_color=theme.PRIMARY,
         on_change=lambda e: bf_state.__setitem__("auto_meds", bool(e.control.value)),
+    )
+    auto_meds_cb = ft.Row(
+        spacing=4,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        controls=[
+            auto_meds_checkbox,
+            ft.Text(t("backfill.auto_meds"), size=12, color=theme.TEXT, expand=True),
+        ],
     )
 
     _render_ranges()
