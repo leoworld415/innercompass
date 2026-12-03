@@ -20,6 +20,22 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      - name: Free disk space on Ubuntu runner
+        run: |
+          df -h /
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/share/swift \
+            /usr/local/graalvm \
+            /usr/local/share/powershell \
+            /usr/local/share/chromium
+          sudo docker system prune -af || true
+          df -h /
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
