@@ -12,7 +12,7 @@
 
 [project]
 name = "innercompass"
-version = "0.2.2"
+version = "0.3.0"
 description = "Local-first Bipolar Disorder tracking & clinical review app."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -39,9 +39,13 @@ path = "src"
 color = "#F3F7F9"
 dark_color = "#1F3A44"
 
-# Android-specific permissions — none needed; we're purely offline.
+# Android-specific config: purely offline, bundles local on-device ML Kit OCR extension.
 [tool.flet.android]
 permissions = []
+dependencies = ["flet-mlkit-ocr"]
+
+[tool.flet.android.dev_packages]
+flet-mlkit-ocr = "wheels/flet_mlkit_ocr-0.1.0-py3-none-any.whl"
 
 # iOS — no network / tracking permissions either.
 [tool.flet.ios]

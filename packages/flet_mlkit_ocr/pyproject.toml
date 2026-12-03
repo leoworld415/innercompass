@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flet-mlkit-ocr"
+version = "0.1.0"
+description = "On-device Chinese + Latin OCR Flet service extension using Google ML Kit."
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["flet_mlkit_ocr*", "flutter*"]
+
+[tool.setuptools.package-data]
+flutter = [
+    "flet_mlkit_ocr/*",
+    "flet_mlkit_ocr/lib/*",
+    "flet_mlkit_ocr/lib/src/*",
+    "flet_mlkit_ocr/android/*",
+    "flet_mlkit_ocr/android/src/main/kotlin/com/leochoi/flet_mlkit_ocr/*",
+]

@@ -21,6 +21,9 @@ hago_meds_import.json
 build/
 build_old*/
 dist/
+wheels/
+packages/*/build/
+*.egg-info/
 .dart_tool/
 
 # Python caches & virtualenvs

@@ -51,7 +51,7 @@ _NOISE_PATTERNS = [
     re.compile(r"^如有疑問.*"),
     re.compile(r"^人員查詢[。.]?$"),
     re.compile(r"^\d{1,2}:\d{2}(\s+.*)?$"),
-    re.compile(r"^(\d{1,3}%?|csl\.?|5G|4G|LTE|Wi-?Fi|VoLTE)$", re.IGNORECASE),
+    re.compile(r"^(\d{1,3}%?|csl\.?|5G|4G|LTE|Wi-?Fi|VoLTE|HA\s*Go|Rx|AM|PM|SIM\d?)$", re.IGNORECASE),
     re.compile(r"^[<>○◯□△|•·\s\d]{1,6}$"),
 ]
 
@@ -313,6 +313,41 @@ def parse_hago_text(raw_text: str) -> ParsedDispensing:
         clinic=clinic_str,
         items=items,
     )
+
+
+def merge_parsed_records(records: list[ParsedDispensing]) -> list[ParsedDispensing]:
+    """Merge records sharing the same (dispense_date, clinic) and deduplicate drugs."""
+    merged: dict[tuple[date, str], ParsedDispensing] = {}
+    order: list[tuple[date, str]] = []
+    for rec in records:
+        if not rec.items:
+            continue
+        key = (rec.dispense_date, rec.clinic.strip())
+        if key not in merged:
+            merged[key] = ParsedDispensing(
+                dispense_date=rec.dispense_date,
+                clinic=rec.clinic.strip(),
+                items=[],
+                notes=rec.notes,
+            )
+            order.append(key)
+        target = merged[key]
+        seen_names = {
+            re.sub(r"\s+", " ", it.name.strip().upper())
+            for it in target.items
+        }
+        for it in rec.items:
+            norm = re.sub(r"\s+", " ", it.name.strip().upper())
+            if norm not in seen_names:
+                target.items.append(it)
+                seen_names.add(norm)
+    return [merged[k] for k in order]
+
+
+def parse_hago_texts_batch(texts: list[str]) -> list[ParsedDispensing]:
+    """Parse multiple OCR'd HA Go screenshots into merged dispensing records."""
+    parsed = [parse_hago_text(txt) for txt in texts if (txt or "").strip()]
+    return merge_parsed_records(parsed)
 
 
 def parse_import_file(filename: str, raw_bytes: bytes) -> list[ParsedDispensing]:

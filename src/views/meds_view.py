@@ -355,15 +355,49 @@ def open_med_hub_dialog(
                 on_save=lambda: (_refresh(), _notify()),
             )
 
-        header = ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+        def _open_batch_ocr(_e: ft.ControlEvent) -> None:
+            open_hago_import_dialog(
+                page,
+                on_imported=lambda: (
+                    hub_state.__setitem__("disp_idx", 0),
+                    _refresh(),
+                    _notify(),
+                ),
+            )
+
+        header = ft.Column(
+            spacing=6,
+            tight=True,
             controls=[
-                ft.Text(t("settings.dialog.medications.subtitle"),
-                        color=theme.TEXT_MUTED, size=12),
-                ft.FilledButton(
-                    t("settings.dialog.medications.add"),
-                    on_click=_open_add,
-                    style=ft.ButtonStyle(bgcolor=theme.PRIMARY),
+                ft.Row(
+                    controls=[
+                        ft.FilledButton(
+                            content=ft.Text(
+                                t("medhub.meds.ocr_shortcut"),
+                                size=12,
+                                weight=ft.FontWeight.W_600,
+                            ),
+                            icon=ft.Icons.ADD_PHOTO_ALTERNATE_OUTLINED,
+                            on_click=_open_batch_ocr,
+                            expand=True,
+                            style=ft.ButtonStyle(bgcolor=theme.PRIMARY),
+                        ),
+                    ],
+                ),
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    controls=[
+                        ft.Text(
+                            t("settings.dialog.medications.subtitle"),
+                            color=theme.TEXT_MUTED,
+                            size=12,
+                            expand=True,
+                        ),
+                        ft.OutlinedButton(
+                            content=ft.Text(t("settings.dialog.medications.add"), size=12),
+                            on_click=_open_add,
+                        ),
+                    ],
                 ),
             ],
         )
@@ -988,7 +1022,7 @@ def _add_dispensing_dialog(page: ft.Page, on_save: Callable[[], None]) -> None:
 
 
 # =========================================================================
-# Import HA Go Dispensing Data dialog (Paste text OR pick .txt/.json/.csv)
+# Import HA Go Dispensing Data dialog (Picture OCR, Clipboard, Paste, File)
 # =========================================================================
 def _get_or_create_file_picker(page: ft.Page) -> ft.FilePicker:
     for svc in page.services:
@@ -999,25 +1033,55 @@ def _get_or_create_file_picker(page: ft.Page) -> ft.FilePicker:
     return p
 
 
+def _get_or_create_clipboard(page: ft.Page) -> ft.Clipboard:
+    for svc in page.services:
+        if isinstance(svc, ft.Clipboard):
+            return svc
+    c = ft.Clipboard()
+    page.services.append(c)
+    return c
+
+
+def _get_or_create_ocr_service(page: ft.Page):
+    """Return the mounted MlKitOcr service if the mobile extension is installed."""
+    try:
+        from flet_mlkit_ocr import MlKitOcr
+    except ImportError:
+        return None
+    for svc in page.services:
+        if isinstance(svc, MlKitOcr):
+            return svc
+    ocr = MlKitOcr()
+    page.services.append(ocr)
+    return ocr
+
+
 def open_hago_import_dialog(
     page: ft.Page,
     on_imported: Optional[Callable[[], None]] = None,
 ) -> None:
     """Open the HA Go Medication & Dispensing Record importer dialog."""
+    # Pre-register services before showing the dialog so Flutter mounts them immediately.
+    _get_or_create_file_picker(page)
+    _get_or_create_clipboard(page)
+    _get_or_create_ocr_service(page)
+
     imp_state: dict = {
         "parsed": [],       # list[hago_importer.ParsedDispensing]
         "sync_meds": True,
+        "raw_text": "",
     }
 
     paste_field = ft.TextField(
         label=t("hago.paste_label"),
         hint_text=t("hago.paste_hint"),
         multiline=True,
-        min_lines=4,
+        min_lines=3,
         max_lines=6,
         border_radius=theme.RADIUS_MD,
         filled=True,
         fill_color=theme.SURFACE,
+        on_change=lambda e: imp_state.__setitem__("raw_text", e.control.value or ""),
     )
     sync_checkbox = ft.Checkbox(
         value=True,
@@ -1032,6 +1096,16 @@ def open_hago_import_dialog(
             ft.Text(t("hago.sync_meds_cb"), size=12, color=theme.TEXT, expand=True),
         ],
     )
+    busy_text = ft.Text("", size=12, color=theme.PRIMARY, expand=True)
+    busy_row = ft.Row(
+        spacing=8,
+        visible=False,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        controls=[
+            ft.ProgressRing(width=16, height=16, stroke_width=2, color=theme.PRIMARY),
+            busy_text,
+        ],
+    )
     err = ft.Text("", color=theme.DANGER, size=12)
     preview_col = ft.Column(spacing=6, tight=True)
     confirm_btn = ft.FilledButton(
@@ -1039,6 +1113,13 @@ def open_hago_import_dialog(
         disabled=True,
         style=ft.ButtonStyle(bgcolor=theme.PRIMARY),
     )
+
+    def _safe_update(*ctls: ft.Control) -> None:
+        for ctl in ctls:
+            try:
+                ctl.update()
+            except RuntimeError:
+                pass
 
     def _close(_e=None) -> None:
         dlg.open = False
@@ -1068,7 +1149,10 @@ def open_hago_import_dialog(
                     )
                 )
                 for it in rec.items:
-                    tag = t("med.badge.prn") if it.is_prn else f"{t('med.badge.scheduled')} ({it.schedule_time})"
+                    tag = (
+                        t("med.badge.prn") if it.is_prn
+                        else f"{t('med.badge.scheduled')} ({it.schedule_time})"
+                    )
                     preview_col.controls.append(
                         ft.Container(
                             bgcolor=theme.SURFACE_ALT,
@@ -1102,36 +1186,123 @@ def open_hago_import_dialog(
                             ),
                         )
                     )
-        for ctl in (err, preview_col, confirm_btn):
-            try:
-                ctl.update()
-            except RuntimeError:
-                pass
+        _safe_update(err, preview_col, confirm_btn)
 
-    def _on_parse_click(_e: ft.ControlEvent) -> None:
-        raw = (paste_field.value or "").strip()
-        if not raw:
+    def _parse_text_and_preview(raw: str) -> None:
+        cleaned = (raw or "").strip()
+        if not cleaned:
             imp_state["parsed"] = []
             _render_preview()
             return
-        parsed = hago_importer.parse_hago_text(raw)
-        imp_state["parsed"] = [parsed] if parsed.items else []
+        # Support multi-screenshot OCR text separated by "---" lines
+        blocks = [b.strip() for b in cleaned.split("\n---\n") if b.strip()]
+        if len(blocks) > 1:
+            imp_state["parsed"] = hago_importer.parse_hago_texts_batch(blocks)
+        else:
+            parsed = hago_importer.parse_hago_text(cleaned)
+            imp_state["parsed"] = [parsed] if parsed.items else []
         _render_preview()
+
+    async def _on_pick_images_ocr(_e: ft.ControlEvent) -> None:
+        from pathlib import Path
+
+        ocr = _get_or_create_ocr_service(page)
+        if ocr is None:
+            err.value = t("hago.ocr_desktop_note")
+            _safe_update(err)
+            return
+
+        picker = _get_or_create_file_picker(page)
+        try:
+            files = await picker.pick_files(
+                dialog_title=t("hago.ocr_dialog"),
+                file_type=ft.FilePickerFileType.IMAGE,
+                allow_multiple=True,
+                with_data=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            err.value = t("hago.ocr_error", err=exc)
+            _safe_update(err)
+            return
+        if not files:
+            return
+
+        err.value = ""
+        busy_row.visible = True
+        total = len(files)
+        ocr_texts: list[str] = []
+        try:
+            for idx, f in enumerate(files, start=1):
+                busy_text.value = t("hago.ocr_busy", cur=idx, total=total)
+                _safe_update(err, busy_row, busy_text)
+
+                recognized = ""
+                f_path = getattr(f, "path", None)
+                f_bytes = getattr(f, "bytes", None)
+                if f_path and Path(f_path).exists():
+                    try:
+                        recognized = await ocr.recognize_file(str(f_path), script="chinese")
+                    except Exception:  # noqa: BLE001
+                        recognized = ""
+                if not recognized:
+                    if f_bytes:
+                        raw_bytes = bytes(f_bytes)
+                    elif f_path:
+                        raw_bytes = Path(f_path).read_bytes()
+                    else:
+                        continue
+                    recognized = await ocr.recognize_bytes(raw_bytes, script="chinese")
+                if recognized.strip():
+                    ocr_texts.append(recognized.strip())
+        except Exception as exc:  # noqa: BLE001
+            busy_row.visible = False
+            err.value = t("hago.ocr_error", err=exc)
+            _safe_update(busy_row, err)
+            return
+
+        busy_row.visible = False
+        combined = "\n---\n".join(ocr_texts)
+        paste_field.value = combined
+        imp_state["raw_text"] = combined
+        imp_state["parsed"] = hago_importer.parse_hago_texts_batch(ocr_texts)
+        _safe_update(busy_row, paste_field)
+        _render_preview()
+
+    async def _on_paste_clipboard(_e: ft.ControlEvent) -> None:
+        clip = _get_or_create_clipboard(page)
+        try:
+            clip_text = await clip.get()
+        except Exception as exc:  # noqa: BLE001
+            err.value = t("hago.error.file", err=exc)
+            _safe_update(err)
+            return
+        if not clip_text or not clip_text.strip():
+            err.value = t("hago.clip_empty")
+            _safe_update(err)
+            return
+        paste_field.value = clip_text
+        imp_state["raw_text"] = clip_text
+        _safe_update(paste_field)
+        _parse_text_and_preview(clip_text)
+
+    def _on_parse_click(_e: ft.ControlEvent) -> None:
+        raw = (paste_field.value or imp_state.get("raw_text") or "").strip()
+        _parse_text_and_preview(raw)
 
     async def _on_pick_file(_e: ft.ControlEvent) -> None:
         from pathlib import Path
         picker = _get_or_create_file_picker(page)
         try:
+            # Use FilePickerFileType.ANY so Android 15 My Files never greys out .json/.txt
             files = await picker.pick_files(
                 dialog_title=t("hago.file_dialog"),
-                file_type=ft.FilePickerFileType.CUSTOM,
-                allowed_extensions=["txt", "json", "csv"],
+                file_type=ft.FilePickerFileType.ANY,
                 allow_multiple=False,
                 with_data=True,
             )
         except Exception as exc:  # noqa: BLE001
             err.value = t("hago.error.file", err=exc)
-            err.update()
+            _safe_update(err)
             return
         if not files:
             return
@@ -1146,7 +1317,7 @@ def open_hago_import_dialog(
             recs = hago_importer.parse_import_file(f.name or "", raw_bytes)
         except Exception as exc:  # noqa: BLE001
             err.value = t("hago.error.file", err=exc)
-            err.update()
+            _safe_update(err)
             return
         imp_state["parsed"] = recs
         _render_preview()
@@ -1176,7 +1347,7 @@ def open_hago_import_dialog(
         title=ft.Text(t("hago.title"), size=16),
         content=ft.Container(
             width=420,
-            height=480,
+            height=500,
             content=ft.Column(
                 spacing=theme.PAD_SM,
                 scroll=ft.ScrollMode.AUTO,
@@ -1187,16 +1358,40 @@ def open_hago_import_dialog(
                         padding=ft.Padding.symmetric(horizontal=10, vertical=8),
                         content=ft.Text(t("hago.tip"), size=11, color=theme.TEXT),
                     ),
-                    paste_field,
                     ft.Row(
                         controls=[
                             ft.FilledButton(
-                                content=ft.Text(t("hago.parse_btn"), size=13,
-                                                weight=ft.FontWeight.W_600),
+                                content=ft.Text(
+                                    t("hago.ocr_btn"),
+                                    size=13,
+                                    weight=ft.FontWeight.W_600,
+                                ),
+                                icon=ft.Icons.ADD_PHOTO_ALTERNATE_OUTLINED,
+                                on_click=_on_pick_images_ocr,
+                                expand=True,
+                                style=ft.ButtonStyle(bgcolor=theme.PRIMARY),
+                            ),
+                        ],
+                    ),
+                    busy_row,
+                    ft.Row(
+                        controls=[
+                            ft.OutlinedButton(
+                                content=ft.Text(t("hago.clip_btn"), size=12),
+                                icon=ft.Icons.CONTENT_PASTE_GO_OUTLINED,
+                                on_click=_on_paste_clipboard,
+                                expand=True,
+                            ),
+                        ],
+                    ),
+                    paste_field,
+                    ft.Row(
+                        controls=[
+                            ft.OutlinedButton(
+                                content=ft.Text(t("hago.parse_btn"), size=12),
                                 icon=ft.Icons.AUTO_AWESOME,
                                 on_click=_on_parse_click,
                                 expand=True,
-                                style=ft.ButtonStyle(bgcolor=theme.PRIMARY),
                             ),
                         ],
                     ),
