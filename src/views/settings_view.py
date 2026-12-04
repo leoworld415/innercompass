@@ -57,7 +57,7 @@ def build(
         _pin_dialog(page)
 
     def open_export(_: ft.ControlEvent) -> None:
-        _export_dialog(page)
+        _export_dialog(page, on_restored=on_reminders_changed)
 
     def open_resources(_: ft.ControlEvent) -> None:
         _resources_dialog(page)
@@ -375,9 +375,12 @@ def _reminders_dialog(
 
 
 # =========================================================================
-# Export dialog
+# Export & Full Backup / Restore dialog
 # =========================================================================
-def _export_dialog(page: ft.Page) -> None:
+def _export_dialog(
+    page: ft.Page,
+    on_restored: Optional[Callable[[], None]] = None,
+) -> None:
     picker = _get_or_create_service(page, ft.FilePicker)
 
     async def _run_save(
@@ -405,6 +408,53 @@ def _export_dialog(page: ft.Page) -> None:
         except Exception:  # noqa: BLE001
             pass
         _toast(page, t(success_key, path=path))
+
+    async def export_full_backup(_e: ft.ControlEvent) -> None:
+        await _run_save(
+            exporter.build_full_backup_json_bytes(),
+            t("settings.export.dialog_title"),
+            exporter.default_full_backup_filename(),
+            "json",
+            "settings.export.success",
+        )
+
+    async def restore_full_backup(_e: ft.ControlEvent) -> None:
+        _close(dialog, page)
+        try:
+            files = await picker.pick_files(
+                dialog_title=t("settings.backup.restore_dialog"),
+                file_type=ft.FilePickerFileType.ANY,
+                allow_multiple=False,
+                with_data=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _toast(page, t("settings.backup.restore_failed", err=exc), error=True)
+            return
+        if not files:
+            return
+        f = files[0]
+        try:
+            if getattr(f, "bytes", None):
+                raw_bytes = bytes(f.bytes)
+            elif getattr(f, "path", None):
+                raw_bytes = Path(f.path).read_bytes()
+            else:
+                raise ValueError("Empty file")
+            counts = exporter.restore_full_backup_json_bytes(raw_bytes)
+        except Exception as exc:  # noqa: BLE001
+            _toast(page, t("settings.backup.restore_failed", err=exc), error=True)
+            return
+        _toast(
+            page,
+            t(
+                "settings.backup.restore_success",
+                moods=counts["moods"],
+                meds=counts["meds"],
+                wisdom=counts["wisdom"],
+            ),
+        )
+        if on_restored is not None:
+            on_restored()
 
     async def export_report_90(_e: ft.ControlEvent) -> None:
         await _run_save(
@@ -443,11 +493,12 @@ def _export_dialog(page: ft.Page) -> None:
             "settings.export.success",
         )
 
-    def option_tile(label: str, icon, handler) -> ft.Control:
+    def option_tile(label: str, icon, handler, trailing_icon=ft.Icons.DOWNLOAD_OUTLINED, highlight: bool = False) -> ft.Control:
         return ft.Container(
-            bgcolor=theme.SURFACE_ALT,
+            bgcolor="#E4F2F6" if highlight else theme.SURFACE_ALT,
+            border=ft.Border.all(1.5, theme.PRIMARY) if highlight else None,
             border_radius=theme.RADIUS_MD,
-            padding=ft.Padding.symmetric(horizontal=12, vertical=12),
+            padding=ft.Padding.symmetric(horizontal=12, vertical=11),
             ink=True,
             on_click=handler,
             content=ft.Row(
@@ -455,9 +506,9 @@ def _export_dialog(page: ft.Page) -> None:
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
                     ft.Icon(icon, color=theme.PRIMARY, size=20),
-                    ft.Text(label, size=13, weight=ft.FontWeight.W_500,
+                    ft.Text(label, size=13, weight=ft.FontWeight.W_600,
                             color=theme.TEXT, expand=True),
-                    ft.Icon(ft.Icons.DOWNLOAD_OUTLINED, color=theme.TEXT_MUTED, size=18),
+                    ft.Icon(trailing_icon, color=theme.PRIMARY if highlight else theme.TEXT_MUTED, size=18),
                 ],
             ),
         )
@@ -466,13 +517,29 @@ def _export_dialog(page: ft.Page) -> None:
         modal=True,
         title=ft.Text(t("settings.export.choice_title")),
         content=ft.Container(
-            width=360,
+            width=370,
             content=ft.Column(
                 tight=True,
+                scroll=ft.ScrollMode.AUTO,
                 spacing=theme.PAD_SM,
                 controls=[
                     ft.Text(t("settings.export.choice_subtitle"),
                             size=12, color=theme.TEXT_MUTED),
+                    option_tile(
+                        t("settings.backup.full_export"),
+                        ft.Icons.BACKUP_OUTLINED,
+                        export_full_backup,
+                        trailing_icon=ft.Icons.DOWNLOAD_OUTLINED,
+                        highlight=True,
+                    ),
+                    option_tile(
+                        t("settings.backup.full_restore"),
+                        ft.Icons.RESTORE_OUTLINED,
+                        restore_full_backup,
+                        trailing_icon=ft.Icons.UPLOAD_FILE_OUTLINED,
+                        highlight=True,
+                    ),
+                    ft.Divider(height=1, color=theme.DIVIDER),
                     option_tile(t("settings.export.report_90d"),
                                 ft.Icons.MEDICAL_INFORMATION_OUTLINED, export_report_90),
                     option_tile(t("settings.export.report_1y"),

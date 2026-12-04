@@ -11,7 +11,9 @@ from __future__ import annotations
 import csv
 import html
 import io
-from datetime import datetime
+import json
+import re
+from datetime import date, datetime
 
 from database import get_session
 from models import (
@@ -122,6 +124,330 @@ def build_csv_bytes() -> bytes:
 
 def default_filename() -> str:
     return f"inner_compass_export_{datetime.now().strftime('%Y%m%d_%H%M')}.csv"
+
+
+def default_full_backup_filename() -> str:
+    return f"inner_compass_full_backup_{datetime.now().strftime('%Y%m%d_%H%M')}.json"
+
+
+def build_full_backup_json_bytes() -> bytes:
+    """Export ALL local InnerCompass data (moods, intra-day moods, sleep, meds,
+    adherence logs, side effects, HA Go dispensing records, wisdom vault, and
+    non-sensitive preferences) as a single portable JSON backup file.
+    """
+    with get_session() as s:
+        mood_rows = [
+            {
+                "log_date": m.log_date.isoformat(),
+                "mood_score": m.mood_score,
+                "mood_morning": m.mood_morning,
+                "mood_afternoon": m.mood_afternoon,
+                "mood_evening": m.mood_evening,
+                "sleep_hours": m.sleep_hours,
+                "notes": m.notes,
+            }
+            for m in s.query(MoodLog).order_by(MoodLog.log_date).all()
+        ]
+        med_rows = [
+            {
+                "id": med.id,
+                "name": med.name,
+                "dosage": med.dosage,
+                "schedule_time": med.schedule_time,
+                "is_prn": bool(med.is_prn),
+                "instructions": med.instructions,
+                "is_active": bool(med.is_active),
+                "notes": med.notes,
+            }
+            for med in s.query(Medication).order_by(Medication.id).all()
+        ]
+        med_name_by_id = {m["id"]: m["name"] for m in med_rows}
+        med_log_rows = [
+            {
+                "medication_id": ml.medication_id,
+                "medication_name": med_name_by_id.get(ml.medication_id, ""),
+                "log_date": ml.log_date.isoformat(),
+                "taken": bool(ml.taken),
+                "taken_at": ml.taken_at.isoformat() if ml.taken_at else None,
+            }
+            for ml in s.query(MedicationLog).order_by(MedicationLog.log_date).all()
+        ]
+        se_rows = [
+            {
+                "log_date": se.log_date.isoformat(),
+                "medication_id": se.medication_id,
+                "medication_name": med_name_by_id.get(se.medication_id) if se.medication_id else None,
+                "symptom": se.symptom,
+                "severity": se.severity,
+                "notes": se.notes,
+            }
+            for se in s.query(SideEffectLog).order_by(SideEffectLog.log_date, SideEffectLog.id).all()
+        ]
+        disp_rows = [
+            {
+                "dispense_date": dr.dispense_date.isoformat(),
+                "clinic": dr.clinic,
+                "items_json": dr.items_json,
+                "notes": dr.notes,
+            }
+            for dr in s.query(DispensingRecord).order_by(DispensingRecord.dispense_date).all()
+        ]
+        wisdom_rows = [
+            {
+                "title": w.title,
+                "category": w.category,
+                "content": w.content,
+            }
+            for w in s.query(WisdomEntry).order_by(WisdomEntry.id).all()
+        ]
+        setting_rows = [
+            {"key": row.key, "value": row.value}
+            for row in s.query(AppSetting).all()
+            if row.key != "pin"
+        ]
+
+    payload = {
+        "schema": "innercompass_full_backup_v1",
+        "exported_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "mood_logs": mood_rows,
+        "medications": med_rows,
+        "medication_logs": med_log_rows,
+        "side_effect_logs": se_rows,
+        "dispensing_records": disp_rows,
+        "wisdom_entries": wisdom_rows,
+        "app_settings": setting_rows,
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def restore_full_backup_json_bytes(raw_bytes: bytes) -> dict[str, int]:
+    """Idempotently restore/merge an InnerCompass full JSON backup (or HA Go JSON bundle).
+
+    Returns a summary count dict: ``moods``, ``meds``, ``med_logs``,
+    ``side_effects``, ``dispensing``, ``wisdom``.
+    """
+    text = raw_bytes.decode("utf-8-sig", errors="replace").strip()
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("Invalid backup JSON structure")
+
+    # Gracefully support HA Go medication-only JSON bundles if the user picks one
+    if data.get("schema") != "innercompass_full_backup_v1":
+        if "records" in data and isinstance(data["records"], list):
+            from utils import hago_importer
+            recs = hago_importer.parse_import_file("backup.json", raw_bytes)
+            saved_r, saved_m = hago_importer.commit_hago_import(recs, sync_active_meds=True)
+            return {
+                "moods": 0,
+                "meds": saved_m,
+                "med_logs": 0,
+                "side_effects": 0,
+                "dispensing": saved_r,
+                "wisdom": 0,
+            }
+        raise ValueError("Unrecognized InnerCompass backup format")
+
+    counts = {
+        "moods": 0,
+        "meds": 0,
+        "med_logs": 0,
+        "side_effects": 0,
+        "dispensing": 0,
+        "wisdom": 0,
+    }
+
+    def _norm(s: str) -> str:
+        return re.sub(r"\s+", " ", (s or "").strip().upper())
+
+    with get_session() as s:
+        # 1. Mood logs (upsert by date)
+        for row in data.get("mood_logs", []):
+            d_str = row.get("log_date")
+            if not d_str or row.get("mood_score") is None:
+                continue
+            d_val = date.fromisoformat(d_str[:10])
+            existing = s.query(MoodLog).filter(MoodLog.log_date == d_val).one_or_none()
+            if existing is None:
+                s.add(MoodLog(
+                    log_date=d_val,
+                    mood_score=int(row["mood_score"]),
+                    mood_morning=row.get("mood_morning"),
+                    mood_afternoon=row.get("mood_afternoon"),
+                    mood_evening=row.get("mood_evening"),
+                    sleep_hours=row.get("sleep_hours"),
+                    notes=row.get("notes"),
+                ))
+            else:
+                existing.mood_score = int(row["mood_score"])
+                if row.get("mood_morning") is not None:
+                    existing.mood_morning = row.get("mood_morning")
+                if row.get("mood_afternoon") is not None:
+                    existing.mood_afternoon = row.get("mood_afternoon")
+                if row.get("mood_evening") is not None:
+                    existing.mood_evening = row.get("mood_evening")
+                if row.get("sleep_hours") is not None:
+                    existing.sleep_hours = row.get("sleep_hours")
+                if row.get("notes"):
+                    existing.notes = row.get("notes")
+            counts["moods"] += 1
+
+        # 2. Medications (upsert by normalized name, maintain old_id -> new_id map)
+        existing_meds = {_norm(m.name): m for m in s.query(Medication).all()}
+        old_id_to_live: dict[int, int] = {}
+        for row in data.get("medications", []):
+            mname = (row.get("name") or "").strip()
+            if not mname:
+                continue
+            k = _norm(mname)
+            med = existing_meds.get(k)
+            if med is None:
+                med = Medication(
+                    name=mname,
+                    dosage=(row.get("dosage") or "1 dose").strip(),
+                    schedule_time=(row.get("schedule_time") or "21:00").strip(),
+                    is_prn=bool(row.get("is_prn", False)),
+                    instructions=row.get("instructions"),
+                    is_active=bool(row.get("is_active", True)),
+                    notes=row.get("notes"),
+                )
+                s.add(med)
+                s.flush()
+                existing_meds[k] = med
+            else:
+                med.dosage = (row.get("dosage") or med.dosage).strip()
+                med.schedule_time = (row.get("schedule_time") or med.schedule_time).strip()
+                med.is_prn = bool(row.get("is_prn", med.is_prn))
+                if row.get("instructions"):
+                    med.instructions = row.get("instructions")
+                med.is_active = bool(row.get("is_active", med.is_active))
+                if row.get("notes"):
+                    med.notes = row.get("notes")
+            if row.get("id") is not None:
+                old_id_to_live[int(row["id"])] = med.id
+            counts["meds"] += 1
+
+        # 3. Medication logs (upsert by live_med_id + log_date)
+        for row in data.get("medication_logs", []):
+            live_mid = None
+            if row.get("medication_id") is not None:
+                live_mid = old_id_to_live.get(int(row["medication_id"]))
+            if live_mid is None and row.get("medication_name"):
+                m_obj = existing_meds.get(_norm(row["medication_name"]))
+                if m_obj is not None:
+                    live_mid = m_obj.id
+            if live_mid is None or not row.get("log_date"):
+                continue
+            d_val = date.fromisoformat(row["log_date"][:10])
+            taken_at_dt = None
+            if row.get("taken_at"):
+                try:
+                    taken_at_dt = datetime.fromisoformat(row["taken_at"])
+                except ValueError:
+                    taken_at_dt = None
+            existing_ml = (
+                s.query(MedicationLog)
+                .filter(MedicationLog.medication_id == live_mid, MedicationLog.log_date == d_val)
+                .one_or_none()
+            )
+            if existing_ml is None:
+                s.add(MedicationLog(
+                    medication_id=live_mid,
+                    log_date=d_val,
+                    taken=bool(row.get("taken", False)),
+                    taken_at=taken_at_dt,
+                ))
+            else:
+                existing_ml.taken = bool(row.get("taken", existing_ml.taken))
+                if taken_at_dt is not None:
+                    existing_ml.taken_at = taken_at_dt
+            counts["med_logs"] += 1
+
+        # 4. Side effect logs (deduplicated insert)
+        existing_se = {
+            (se.log_date, se.medication_id, se.symptom, se.severity, (se.notes or "").strip())
+            for se in s.query(SideEffectLog).all()
+        }
+        for row in data.get("side_effect_logs", []):
+            if not row.get("log_date") or not row.get("symptom"):
+                continue
+            d_val = date.fromisoformat(row["log_date"][:10])
+            live_mid = None
+            if row.get("medication_id") is not None:
+                live_mid = old_id_to_live.get(int(row["medication_id"]))
+            if live_mid is None and row.get("medication_name"):
+                m_obj = existing_meds.get(_norm(row["medication_name"]))
+                if m_obj is not None:
+                    live_mid = m_obj.id
+            sym = str(row["symptom"]).strip()
+            sev = int(row.get("severity", 1))
+            note_s = (row.get("notes") or "").strip()
+            sig = (d_val, live_mid, sym, sev, note_s)
+            if sig not in existing_se:
+                s.add(SideEffectLog(
+                    log_date=d_val,
+                    medication_id=live_mid,
+                    symptom=sym,
+                    severity=sev,
+                    notes=note_s or None,
+                ))
+                existing_se.add(sig)
+                counts["side_effects"] += 1
+
+        # 5. Dispensing records (upsert by dispense_date + clinic)
+        for row in data.get("dispensing_records", []):
+            if not row.get("dispense_date") or not row.get("clinic"):
+                continue
+            d_val = date.fromisoformat(row["dispense_date"][:10])
+            clinic_s = str(row["clinic"]).strip()
+            items_j = row.get("items_json") or "[]"
+            existing_dr = (
+                s.query(DispensingRecord)
+                .filter(DispensingRecord.dispense_date == d_val, DispensingRecord.clinic == clinic_s)
+                .first()
+            )
+            if existing_dr is None:
+                s.add(DispensingRecord(
+                    dispense_date=d_val,
+                    clinic=clinic_s,
+                    items_json=items_j,
+                    notes=row.get("notes"),
+                ))
+            else:
+                existing_dr.items_json = items_j
+                if row.get("notes"):
+                    existing_dr.notes = row.get("notes")
+            counts["dispensing"] += 1
+
+        # 6. Wisdom Vault entries (deduplicate by normalized title)
+        existing_wisdom = {_norm(w.title) for w in s.query(WisdomEntry.title).all()}
+        for row in data.get("wisdom_entries", []):
+            title_s = (row.get("title") or "").strip()
+            content_s = (row.get("content") or "").strip()
+            if not title_s or not content_s:
+                continue
+            tk = _norm(title_s)
+            if tk not in existing_wisdom:
+                s.add(WisdomEntry(
+                    title=title_s,
+                    category=(row.get("category") or "General").strip() or "General",
+                    content=content_s,
+                ))
+                existing_wisdom.add(tk)
+                counts["wisdom"] += 1
+
+        # 7. Non-sensitive app settings (excluding PIN)
+        for row in data.get("app_settings", []):
+            k = (row.get("key") or "").strip()
+            if not k or k == "pin":
+                continue
+            val = str(row.get("value") or "")
+            existing_set = s.get(AppSetting, k)
+            if existing_set is None:
+                s.add(AppSetting(key=k, value=val))
+            else:
+                existing_set.value = val
+
+    return counts
 
 
 def default_report_filename(period_days: int = 90) -> str:
