@@ -438,6 +438,33 @@ def build(
             )
             body_controls.append(ft.Row(wrap=True, spacing=8, controls=[mood_chip, sleep_chip]))
 
+            if rec.has_intraday:
+                slot_chips: list[ft.Control] = []
+                for sicon, slbl, sval in (
+                    ("🌅", t("log.mood.slot.morning"), rec.mood_morning),
+                    ("☀️", t("log.mood.slot.afternoon"), rec.mood_afternoon),
+                    ("🌙", t("log.mood.slot.evening"), rec.mood_evening),
+                ):
+                    if sval is not None:
+                        slvl = by_score(sval)
+                        slot_chips.append(
+                            ft.Container(
+                                padding=ft.Padding.symmetric(horizontal=8, vertical=3),
+                                border_radius=999,
+                                bgcolor=theme.SURFACE_ALT,
+                                border=ft.Border.all(
+                                    1, slvl.color if slvl else theme.DIVIDER
+                                ),
+                                content=ft.Text(
+                                    f"{sicon} {slbl}: {slvl.emoji if slvl else ''} {sval}/5",
+                                    size=11,
+                                    weight=ft.FontWeight.W_600,
+                                    color=theme.TEXT,
+                                ),
+                            )
+                        )
+                body_controls.append(ft.Row(wrap=True, spacing=6, controls=slot_chips))
+
             if rec.meds:
                 med_lines = [
                     ft.Text(
@@ -657,6 +684,28 @@ def build(
             ),
             ft.Row(wrap=True, spacing=6, controls=meta_chips),
         ]
+        if rec.has_intraday:
+            parts = []
+            for sicon, slbl, sval in (
+                ("🌅", t("log.mood.slot.morning"), rec.mood_morning),
+                ("☀️", t("log.mood.slot.afternoon"), rec.mood_afternoon),
+                ("🌙", t("log.mood.slot.evening"), rec.mood_evening),
+            ):
+                if sval is not None:
+                    parts.append(f"{sicon} {slbl} {sval}")
+            if parts:
+                span = rec.intraday_span
+                txt = "  →  ".join(parts)
+                if span >= 2:
+                    txt += f"  ({t('log.mood.intraday_swing', delta=span)})"
+                card_controls.append(
+                    ft.Text(
+                        txt,
+                        size=11,
+                        weight=ft.FontWeight.W_600,
+                        color=theme.DANGER if span >= 2 else theme.PRIMARY,
+                    )
+                )
         if rec.side_effects:
             se_pills = []
             for item in rec.side_effects:

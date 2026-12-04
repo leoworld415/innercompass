@@ -21,7 +21,7 @@ import flet as ft
 
 from database import get_session
 from models import DispensingRecord, Medication
-from utils import analytics, hago_importer, reminders, theme
+from utils import analytics, hago_importer, med_knowledge, reminders, theme
 from utils.i18n import t
 
 
@@ -876,6 +876,21 @@ def open_med_form_dialog(
             reminders.set_med_reminder_enabled(
                 saved_id, (not is_prn_val) and bool(reminder_sw.value)
             )
+        if not is_edit:
+            import threading
+            if med_knowledge.match_offline_guide(n) is not None:
+                try:
+                    med_knowledge.ensure_wisdom_for_medication(
+                        n, instructions=instr_val, allow_online_lookup=False
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+            else:
+                threading.Thread(
+                    target=med_knowledge.ensure_wisdom_for_medication,
+                    args=(n, instr_val, True),
+                    daemon=True,
+                ).start()
         _close()
         on_save()
 
@@ -1322,7 +1337,9 @@ def open_hago_import_dialog(
         imp_state["parsed"] = recs
         _render_preview()
 
-    def _on_confirm(_e: ft.ControlEvent) -> None:
+    async def _on_confirm(_e: ft.ControlEvent) -> None:
+        import asyncio
+
         recs = imp_state["parsed"]
         if not recs:
             return
@@ -1330,10 +1347,33 @@ def open_hago_import_dialog(
             recs,
             sync_active_meds=bool(imp_state["sync_meds"]),
         )
+        # Auto-match & add Wisdom Vault articles for every imported medication
+        med_specs = [
+            (it.name, it.instructions)
+            for rec in recs
+            for it in rec.items
+        ]
+        try:
+            added_articles = await asyncio.to_thread(
+                med_knowledge.sync_wisdom_for_medications,
+                med_specs,
+                True,
+            )
+        except Exception:  # noqa: BLE001
+            added_articles = []
+
         _close()
+        if added_articles:
+            msg = t(
+                "hago.success_with_wisdom",
+                recs=saved_r,
+                meds=saved_m,
+                articles=len(added_articles),
+            )
+        else:
+            msg = t("hago.success", recs=saved_r, meds=saved_m)
         sb = ft.SnackBar(
-            content=ft.Text(t("hago.success", recs=saved_r, meds=saved_m),
-                            color="#FFFFFF"),
+            content=ft.Text(msg, color="#FFFFFF", weight=ft.FontWeight.W_600),
             bgcolor=theme.SUCCESS,
         )
         page.show_dialog(sb)

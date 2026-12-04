@@ -131,5 +131,12 @@ def init_db() -> None:
             conn.execute(
                 text("ALTER TABLE medications ADD COLUMN instructions TEXT")
             )
+        mood_cols = {
+            row[1]
+            for row in conn.execute(text("PRAGMA table_info(mood_logs)")).all()
+        }
+        for col in ("mood_morning", "mood_afternoon", "mood_evening"):
+            if col not in mood_cols:
+                conn.execute(text(f"ALTER TABLE mood_logs ADD COLUMN {col} INTEGER"))
         for stmt in FTS_SQL:
             conn.execute(text(stmt))

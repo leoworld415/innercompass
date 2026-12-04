@@ -119,20 +119,25 @@ def build(
     ) -> ft.Control:
         items: list[ft.Control] = [
             ft.Text(
-                value, size=20, weight=ft.FontWeight.W_600,
+                value, size=21, weight=ft.FontWeight.W_700,
                 color=accent or theme.TEXT,
             ),
-            ft.Text(label, size=11, color=theme.TEXT_MUTED),
+            ft.Text(
+                label, size=12, weight=ft.FontWeight.W_600,
+                color=theme.TEXT_MUTED,
+            ),
+            ft.Text(
+                sub or " ",
+                size=11,
+                color=theme.PRIMARY,
+                weight=ft.FontWeight.W_600,
+            ),
         ]
-        if sub:
-            items.append(
-                ft.Text(sub, size=10, color=theme.PRIMARY, weight=ft.FontWeight.W_500)
-            )
         return ft.Container(
             expand=True,
             bgcolor=theme.SURFACE,
             border_radius=theme.RADIUS_MD,
-            padding=theme.PAD_MD,
+            padding=ft.Padding.symmetric(horizontal=14, vertical=12),
             content=ft.Column(spacing=2, tight=True, controls=items),
         )
 
@@ -145,8 +150,8 @@ def build(
         header_left = ft.Column(
             spacing=2, tight=True, expand=True,
             controls=[
-                ft.Text(title, size=15, weight=ft.FontWeight.W_600, color=theme.TEXT),
-                ft.Text(subtitle, size=11, color=theme.TEXT_MUTED),
+                ft.Text(title, size=16, weight=ft.FontWeight.W_700, color=theme.TEXT),
+                ft.Text(subtitle, size=12, weight=ft.FontWeight.W_500, color=theme.TEXT_MUTED),
             ],
         )
         header = (
@@ -174,78 +179,128 @@ def build(
         color_fn: Callable[[float], str],
         range_days: int,
     ) -> ft.Control:
+        """Responsive bar chart that ALWAYS fits 100% inside mobile card width."""
         chart_h = 112
         n = len(buckets)
         is_dense = n > 14  # 30D daily bars
-        bar_w = 7 if is_dense else (16 if n > 8 else 24)
-        col_w = 9 if is_dense else (22 if n > 8 else 30)
+        bar_w = 5 if is_dense else (12 if n > 8 else 22)
 
-        cols: list[ft.Control] = []
+        bar_slots: list[ft.Control] = []
         for idx, b in enumerate(buckets):
             v = value_fn(b)
             if v is None:
                 bar = ft.Container(
-                    width=bar_w, height=4,
-                    bgcolor=theme.DIVIDER, border_radius=2,
+                    width=bar_w,
+                    height=4,
+                    bgcolor=theme.DIVIDER,
+                    border_radius=2,
                 )
             else:
-                h = max(6, int((min(v, ymax) / ymax) * chart_h))
+                h = max(10, int((min(v, ymax) / ymax) * chart_h))
                 bar = ft.Container(
-                    width=bar_w, height=h,
+                    width=bar_w,
+                    height=h,
                     bgcolor=color_fn(v),
                     border_radius=3 if is_dense else 6,
                 )
 
-            # Smart x-axis labels so text never overlaps on 400px screens
-            if range_days <= 7:
-                lbl1 = b.label
-                lbl2 = b.sublabel
-            elif range_days <= 30:
-                show = (idx == 0 or idx == n - 1 or idx % 5 == 0)
-                lbl1 = b.sublabel if show else ""
-                lbl2 = ""
-            elif range_days <= 100:
-                show = (idx % 2 == 0 or idx == n - 1)
-                lbl1 = b.label if show else ""
-                lbl2 = ""
-            else:
-                lbl1 = b.label[:3]
-                lbl2 = ""
-
             tip_val = f"{v:.1f}" if v is not None else "—"
-            tooltip_txt = f"{b.sublabel}: {tip_val}"
+            tooltip_txt = f"{b.start_date.strftime('%m/%d')}: {tip_val}"
+            if b.min_mood is not None and b.max_mood is not None and b.min_mood != b.max_mood:
+                tooltip_txt += f" ({b.min_mood}–{b.max_mood})"
 
-            col_controls: list[ft.Control] = [
+            bar_slots.append(
                 ft.Container(
-                    width=col_w,
+                    expand=1,
                     height=chart_h,
                     alignment=ft.Alignment.BOTTOM_CENTER,
                     tooltip=tooltip_txt,
                     content=bar,
-                ),
-            ]
-            if lbl1 or not is_dense:
-                col_controls.append(
-                    ft.Text(lbl1, size=9 if n > 8 else 10, color=theme.TEXT_MUTED)
-                )
-            if lbl2:
-                col_controls.append(
-                    ft.Text(lbl2, size=10, color=theme.TEXT_MUTED)
-                )
-
-            cols.append(
-                ft.Column(
-                    tight=True,
-                    spacing=4,
-                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                    controls=col_controls,
                 )
             )
 
-        return ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            vertical_alignment=ft.CrossAxisAlignment.END,
-            controls=cols,
+        bars_row = ft.Container(
+            border=ft.Border.only(bottom=ft.BorderSide(1, theme.DIVIDER)),
+            padding=ft.Padding.only(bottom=4),
+            content=ft.Row(
+                spacing=0,
+                vertical_alignment=ft.CrossAxisAlignment.END,
+                controls=bar_slots,
+            ),
+        )
+
+        # Clean, non-overlapping x-axis labels aligned below the baseline
+        if range_days <= 7:
+            axis_controls = [
+                ft.Container(
+                    expand=1,
+                    alignment=ft.Alignment.CENTER,
+                    content=ft.Column(
+                        spacing=1,
+                        tight=True,
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Text(b.label, size=10, weight=ft.FontWeight.W_600,
+                                    color=theme.TEXT_MUTED),
+                            ft.Text(b.sublabel, size=10, weight=ft.FontWeight.W_500,
+                                    color=theme.TEXT_MUTED),
+                        ],
+                    ),
+                )
+                for b in buckets
+            ]
+            axis_row = ft.Row(spacing=0, controls=axis_controls)
+        elif range_days <= 30 and n >= 5:
+            # 5 evenly spaced date ticks from oldest to today (always shows right edge!)
+            tick_idxs = [0, n // 4, n // 2, (3 * n) // 4, n - 1]
+            axis_row = ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                controls=[
+                    ft.Text(
+                        buckets[ti].start_date.strftime("%m/%d"),
+                        size=10,
+                        weight=ft.FontWeight.W_600,
+                        color=theme.PRIMARY if ti == n - 1 else theme.TEXT_MUTED,
+                    )
+                    for ti in tick_idxs
+                ],
+            )
+        elif range_days <= 100 and n >= 4:
+            tick_idxs = sorted({0, n // 3, (2 * n) // 3, n - 1})
+            axis_row = ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                controls=[
+                    ft.Text(
+                        buckets[ti].label,
+                        size=10,
+                        weight=ft.FontWeight.W_600,
+                        color=theme.PRIMARY if ti == n - 1 else theme.TEXT_MUTED,
+                    )
+                    for ti in tick_idxs
+                ],
+            )
+        else:
+            axis_row = ft.Row(
+                spacing=0,
+                controls=[
+                    ft.Container(
+                        expand=1,
+                        alignment=ft.Alignment.CENTER,
+                        content=ft.Text(
+                            b.label[:3] if (idx % 2 == 0 or idx == n - 1) else "",
+                            size=9,
+                            weight=ft.FontWeight.W_600,
+                            color=theme.TEXT_MUTED,
+                        ),
+                    )
+                    for idx, b in enumerate(buckets)
+                ],
+            )
+
+        return ft.Column(
+            spacing=4,
+            tight=True,
+            controls=[bars_row, axis_row],
         )
 
     def _mood_subtitle(range_days: int) -> str:

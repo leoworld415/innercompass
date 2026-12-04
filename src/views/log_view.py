@@ -44,6 +44,10 @@ def build(
     state: dict = {
         "date": start_date,
         "mood": None,
+        "mood_morning": None,
+        "mood_afternoon": None,
+        "mood_evening": None,
+        "mood_manual": False,
         "sleep": None,
         "notes": "",
         "meds": {},          # mid -> taken
@@ -141,6 +145,17 @@ def build(
             ]
         state["date"] = d
         state["mood"] = existing_mood.mood_score if existing_mood else None
+        state["mood_morning"] = existing_mood.mood_morning if existing_mood else None
+        state["mood_afternoon"] = existing_mood.mood_afternoon if existing_mood else None
+        state["mood_evening"] = existing_mood.mood_evening if existing_mood else None
+        state["mood_manual"] = existing_mood is not None and not any(
+            v is not None
+            for v in (
+                state["mood_morning"],
+                state["mood_afternoon"],
+                state["mood_evening"],
+            )
+        )
         state["sleep"] = existing_mood.sleep_hours if existing_mood else None
         state["notes"] = existing_mood.notes if existing_mood else ""
         state["meds"] = dict(med_states)
@@ -615,7 +630,7 @@ def build(
         med_section_host.content = _build_med_section()
         se_section_host.content = _build_se_section()
 
-        # --- Mood selector --------------------------------------------
+        # --- Mood selector (Whole-day + Morning / Afternoon / Evening) ---
         def render_mood_button(level: MoodLevel) -> ft.Container:
             selected = state["mood"] == level.score
             return ft.Container(
@@ -634,9 +649,10 @@ def build(
                     controls=[
                         ft.Text(level.emoji, size=22),
                         ft.Text(label_for(level), size=11,
-                                weight=ft.FontWeight.W_500,
+                                weight=ft.FontWeight.W_600,
                                 color="#FFFFFF" if selected else theme.TEXT),
-                        ft.Text(f"({level.score})", size=9,
+                        ft.Text(f"({level.score})", size=10,
+                                weight=ft.FontWeight.W_500,
                                 color="#FFFFFF" if selected else theme.TEXT_MUTED),
                     ],
                 ),
@@ -648,13 +664,166 @@ def build(
             mood_row.controls.append(
                 ft.Container(expand=True, content=render_mood_button(lvl)))
 
-        def select_mood(score: int) -> None:
-            state["mood"] = score
+        def _refresh_mood_row() -> None:
             mood_row.controls.clear()
             for lvl in LEVELS:
                 mood_row.controls.append(
                     ft.Container(expand=True, content=render_mood_button(lvl)))
-            mood_row.update()
+            try:
+                mood_row.update()
+            except RuntimeError:
+                pass
+
+        def select_mood(score: int) -> None:
+            state["mood"] = score
+            state["mood_manual"] = True
+            _refresh_mood_row()
+
+        # Intra-day slots: Morning / Afternoon / Evening (上午／下午／晚上)
+        intraday_host = ft.Container()
+
+        def _select_slot_mood(slot_key: str, score: int) -> None:
+            # Tapping the active score clears that slot
+            state[slot_key] = None if state.get(slot_key) == score else score
+            filled = [
+                v for v in (
+                    state.get("mood_morning"),
+                    state.get("mood_afternoon"),
+                    state.get("mood_evening"),
+                )
+                if v is not None
+            ]
+            if filled and (not state.get("mood_manual") or state.get("mood") is None):
+                state["mood"] = max(1, min(5, int(round(sum(filled) / len(filled)))))
+                _refresh_mood_row()
+            intraday_host.content = _build_intraday_card()
+            try:
+                intraday_host.update()
+            except RuntimeError:
+                pass
+
+        def _build_intraday_card() -> ft.Control:
+            slots = [
+                ("mood_morning",   "🌅", t("log.mood.slot.morning")),
+                ("mood_afternoon", "☀️", t("log.mood.slot.afternoon")),
+                ("mood_evening",   "🌙", t("log.mood.slot.evening")),
+            ]
+            slot_rows: list[ft.Control] = []
+            for skey, sicon, slabel in slots:
+                cur_val = state.get(skey)
+                pills: list[ft.Control] = []
+                for lvl in LEVELS:
+                    active = (cur_val == lvl.score)
+                    pills.append(
+                        ft.Container(
+                            expand=1,
+                            height=36,
+                            alignment=ft.Alignment.CENTER,
+                            border_radius=theme.RADIUS_SM,
+                            bgcolor=lvl.color if active else theme.BG,
+                            border=ft.Border.all(
+                                1.5 if active else 1,
+                                lvl.color if active else theme.DIVIDER,
+                            ),
+                            ink=True,
+                            on_click=lambda _e, _k=skey, _sc=lvl.score: _select_slot_mood(_k, _sc),
+                            content=ft.Row(
+                                alignment=ft.MainAxisAlignment.CENTER,
+                                spacing=2,
+                                tight=True,
+                                controls=[
+                                    ft.Text(lvl.emoji, size=13),
+                                    ft.Text(
+                                        str(lvl.score),
+                                        size=11,
+                                        weight=ft.FontWeight.W_700,
+                                        color="#FFFFFF" if active else theme.TEXT,
+                                    ),
+                                ],
+                            ),
+                        )
+                    )
+                slot_rows.append(
+                    ft.Row(
+                        spacing=5,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Container(
+                                width=64,
+                                content=ft.Text(
+                                    f"{sicon} {slabel}",
+                                    size=12,
+                                    weight=ft.FontWeight.W_600,
+                                    color=theme.TEXT,
+                                ),
+                            ),
+                            *pills,
+                        ],
+                    )
+                )
+
+            # Summary pill when at least 1 time-of-day slot is recorded
+            filled_parts = []
+            filled_vals = []
+            for skey, sicon, _ in slots:
+                v = state.get(skey)
+                if v is not None:
+                    filled_parts.append(f"{sicon} {v}")
+                    filled_vals.append(v)
+
+            footer_controls: list[ft.Control] = []
+            if filled_parts:
+                span = (max(filled_vals) - min(filled_vals)) if len(filled_vals) >= 2 else 0
+                summary_txt = "  →  ".join(filled_parts)
+                if span >= 2:
+                    summary_txt += f"  ({t('log.mood.intraday_swing', delta=span)})"
+                footer_controls.append(
+                    ft.Container(
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=5),
+                        border_radius=theme.RADIUS_SM,
+                        bgcolor="#FFF4E5" if span >= 2 else theme.SURFACE_ALT,
+                        content=ft.Text(
+                            summary_txt,
+                            size=12,
+                            weight=ft.FontWeight.W_600,
+                            color=theme.DANGER if span >= 2 else theme.PRIMARY,
+                        ),
+                    )
+                )
+
+            return ft.Container(
+                bgcolor=theme.SURFACE,
+                border_radius=theme.RADIUS_MD,
+                border=ft.Border.all(1, theme.DIVIDER),
+                padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+                content=ft.Column(
+                    spacing=8,
+                    tight=True,
+                    controls=[
+                        ft.Column(
+                            spacing=2,
+                            tight=True,
+                            controls=[
+                                ft.Text(
+                                    t("log.mood.intraday_title"),
+                                    size=13,
+                                    weight=ft.FontWeight.W_600,
+                                    color=theme.TEXT,
+                                ),
+                                ft.Text(
+                                    t("log.mood.intraday_hint"),
+                                    size=11,
+                                    color=theme.TEXT_MUTED,
+                                ),
+                            ],
+                        ),
+                        *slot_rows,
+                        *footer_controls,
+                    ],
+                ),
+            )
+
+        intraday_host.content = _build_intraday_card()
 
         sleep_field = ft.TextField(
             value=("" if state["sleep"] is None else str(state["sleep"])),
@@ -697,10 +866,20 @@ def build(
                 mood_row_db = (s.query(MoodLog)
                                .filter(MoodLog.log_date == d).one_or_none())
                 if mood_row_db is None:
-                    s.add(MoodLog(log_date=d, mood_score=state["mood"],
-                                  sleep_hours=sleep_val, notes=notes_val))
+                    s.add(MoodLog(
+                        log_date=d,
+                        mood_score=state["mood"],
+                        mood_morning=state.get("mood_morning"),
+                        mood_afternoon=state.get("mood_afternoon"),
+                        mood_evening=state.get("mood_evening"),
+                        sleep_hours=sleep_val,
+                        notes=notes_val,
+                    ))
                 else:
                     mood_row_db.mood_score = state["mood"]
+                    mood_row_db.mood_morning = state.get("mood_morning")
+                    mood_row_db.mood_afternoon = state.get("mood_afternoon")
+                    mood_row_db.mood_evening = state.get("mood_evening")
                     mood_row_db.sleep_hours = sleep_val
                     mood_row_db.notes = notes_val
             _refresh_backfill_badge()
@@ -766,6 +945,7 @@ def build(
             ft.Divider(height=1, color=theme.DIVIDER),
             _section_title(t("log.mood.heading") if is_today else t("log.mood.heading_past")),
             mood_row,
+            intraday_host,
             _section_title(t("log.sleep.heading") if is_today else t("log.sleep.heading_past")),
             sleep_field,
             _section_title(t("log.notes.heading")),

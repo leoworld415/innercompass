@@ -49,6 +49,26 @@ class DayRecord:
     notes: Optional[str]
     meds: list[MedDayStatus] = field(default_factory=list)
     side_effects: list[se_mod.SideEffectItem] = field(default_factory=list)
+    mood_morning: Optional[int] = None
+    mood_afternoon: Optional[int] = None
+    mood_evening: Optional[int] = None
+
+    @property
+    def has_intraday(self) -> bool:
+        return any(
+            v is not None
+            for v in (self.mood_morning, self.mood_afternoon, self.mood_evening)
+        )
+
+    @property
+    def intraday_span(self) -> int:
+        vals = [
+            v for v in (self.mood_morning, self.mood_afternoon, self.mood_evening)
+            if v is not None
+        ]
+        if len(vals) < 2:
+            return 0
+        return max(vals) - min(vals)
 
     @property
     def meds_taken(self) -> int:
@@ -258,7 +278,15 @@ def load_period_summary(
 
         # Detach into plain tuples before closing the session.
         mood_data = [
-            (m.log_date, m.mood_score, m.sleep_hours, m.notes)
+            (
+                m.log_date,
+                m.mood_score,
+                m.sleep_hours,
+                m.notes,
+                m.mood_morning,
+                m.mood_afternoon,
+                m.mood_evening,
+            )
             for m in mood_rows
         ]
         med_data = [
@@ -402,7 +430,10 @@ def load_period_summary(
     )
 
     # Build DayRecord entries for all dates with mood logs, med logs, or side effects.
-    mood_by_date = {d: (sc, sl, nt) for d, sc, sl, nt in mood_data}
+    mood_by_date = {
+        d: (sc, sl, nt, mm, ma, me)
+        for d, sc, sl, nt, mm, ma, me in mood_data
+    }
     all_record_dates = sorted(
         set(mood_by_date.keys())
         | {ldate for _, ldate, _ in med_log_data}
@@ -413,7 +444,7 @@ def load_period_summary(
     records: list[DayRecord] = []
 
     for d in all_record_dates:
-        sc, sl, nt = mood_by_date.get(d, (None, None, None))
+        sc, sl, nt, mm, ma, me = mood_by_date.get(d, (None, None, None, None, None, None))
         day_meds: list[MedDayStatus] = []
         for mid, name, dosage, sched, is_active, created_date, is_prn, _instr in tracked_meds:
             has_log = (mid, d) in taken_by_med_date
@@ -437,13 +468,16 @@ def load_period_summary(
             notes=nt,
             meds=day_meds,
             side_effects=se_by_date.get(d, []),
+            mood_morning=mm,
+            mood_afternoon=ma,
+            mood_evening=me,
         )
         day_map[d] = rec
         if sc is not None:
             records.append(rec)
 
     # Mood statistics
-    scores = [sc for _, sc, _, _ in mood_data]
+    scores = [sc for _, sc, _, _, _, _, _ in mood_data]
     days_logged = len(scores)
     coverage_pct = round(100 * days_logged / total_days) if total_days else 0
 
@@ -461,32 +495,33 @@ def load_period_summary(
     stable_days = mood_counts[3]
     high_days = mood_counts[4] + mood_counts[5]
 
-    low_dates = [d for d, sc, _, _ in mood_data if sc <= 2]
-    high_dates = [d for d, sc, _, _ in mood_data if sc >= 4]
+    low_dates = [d for d, sc, _, _, _, _, _ in mood_data if sc <= 2]
+    high_dates = [d for d, sc, _, _, _, _, _ in mood_data if sc >= 4]
     longest_low = _longest_streak(low_dates)
     longest_high = _longest_streak(high_dates)
 
-    # Rapid swings
+    # Rapid swings (day-to-day + intra-day shifts >= 2 points)
     rapid_swings = 0
     for i in range(1, len(mood_data)):
-        prev_d, prev_sc, _, _ = mood_data[i - 1]
-        cur_d, cur_sc, _, _ = mood_data[i]
+        prev_d, prev_sc = mood_data[i - 1][0], mood_data[i - 1][1]
+        cur_d, cur_sc = mood_data[i][0], mood_data[i][1]
         if (cur_d - prev_d).days <= SWING_MAX_GAP_DAYS and abs(cur_sc - prev_sc) >= SWING_DELTA_THRESHOLD:
             rapid_swings += 1
+    intraday_swing_days = sum(1 for r in records if r.intraday_span >= SWING_DELTA_THRESHOLD)
 
     # Sleep statistics
-    sleep_vals = [sl for _, _, sl, _ in mood_data if sl is not None]
+    sleep_vals = [sl for _, _, sl, _, _, _, _ in mood_data if sl is not None]
     avg_sleep = mean(sleep_vals) if sleep_vals else None
     min_sleep = min(sleep_vals) if sleep_vals else None
     max_sleep = max(sleep_vals) if sleep_vals else None
     short_sleep = sum(1 for sl in sleep_vals if sl < SHORT_SLEEP_THRESHOLD)
     long_sleep = sum(1 for sl in sleep_vals if sl > LONG_SLEEP_THRESHOLD)
     short_sleep_elev = sum(
-        1 for _, sc, sl, _ in mood_data
+        1 for _, sc, sl, _, _, _, _ in mood_data
         if sl is not None and sl < SHORT_SLEEP_THRESHOLD and sc >= 4
     )
 
-    notes_count = sum(1 for _, _, _, nt in mood_data if nt and nt.strip())
+    notes_count = sum(1 for _, _, _, nt, _, _, _ in mood_data if nt and nt.strip())
 
     # Automated objective clinical flags
     flags = _build_clinical_flags(
@@ -500,6 +535,7 @@ def load_period_summary(
         longest_low=longest_low,
         longest_high=longest_high,
         rapid_swings=rapid_swings,
+        intraday_swing_days=intraday_swing_days,
         med_adherence=med_adherence,
         overall_adherence=overall_adherence,
         side_effect_summary=side_effect_summary,
@@ -557,6 +593,7 @@ def _build_clinical_flags(
     longest_low: StreakInfo,
     longest_high: StreakInfo,
     rapid_swings: int,
+    intraday_swing_days: int = 0,
     med_adherence: list[MedAdherence],
     overall_adherence: Optional[int],
     side_effect_summary: list[SideEffectSummary],
@@ -629,6 +666,13 @@ def _build_clinical_flags(
             severity="caution",
             key="doctor.flag.rapid_swings",
             params={"n": rapid_swings},
+        ))
+
+    if intraday_swing_days >= 1:
+        flags.append(ClinicalFlag(
+            severity="caution",
+            key="doctor.flag.intraday_swings",
+            params={"n": intraday_swing_days},
         ))
 
     if long_sleep >= 3:
@@ -713,6 +757,7 @@ def _aggregate_span(
 ) -> BucketPoint:
     total = (span_end - span_start).days + 1
     mood_scores: list[int] = []
+    mood_extrema: list[int] = []
     sleep_vals: list[float] = []
     meds_taken = 0
     meds_total = 0
@@ -724,6 +769,10 @@ def _aggregate_span(
         if rec is not None:
             if rec.mood_score is not None:
                 mood_scores.append(rec.mood_score)
+                mood_extrema.append(rec.mood_score)
+            for sv in (rec.mood_morning, rec.mood_afternoon, rec.mood_evening):
+                if sv is not None:
+                    mood_extrema.append(sv)
             if rec.sleep_hours is not None:
                 sleep_vals.append(rec.sleep_hours)
             if rec.notes and rec.notes.strip():
@@ -740,8 +789,8 @@ def _aggregate_span(
         days_logged=len(mood_scores),
         total_days=total,
         avg_mood=mean(mood_scores) if mood_scores else None,
-        min_mood=min(mood_scores) if mood_scores else None,
-        max_mood=max(mood_scores) if mood_scores else None,
+        min_mood=min(mood_extrema) if mood_extrema else None,
+        max_mood=max(mood_extrema) if mood_extrema else None,
         low_days=sum(1 for x in mood_scores if x <= 2),
         stable_days=sum(1 for x in mood_scores if x == 3),
         high_days=sum(1 for x in mood_scores if x >= 4),

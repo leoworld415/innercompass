@@ -60,7 +60,13 @@ class MoodLog(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     log_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     mood_score: Mapped[int] = mapped_column(Integer, nullable=False)
-    """1–5. 1 = very low, 3 = neutral, 5 = very high."""
+    """1–5 overall/daily summary score. 1 = very low, 3 = neutral, 5 = very high."""
+    mood_morning: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    """Optional intra-day morning mood score (1–5)."""
+    mood_afternoon: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    """Optional intra-day afternoon mood score (1–5)."""
+    mood_evening: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    """Optional intra-day evening mood score (1–5)."""
     sleep_hours: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

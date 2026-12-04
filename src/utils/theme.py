@@ -10,19 +10,18 @@ import flet as ft
 
 
 # --- Colour palette -----------------------------------------------------
-# A muted, desaturated palette. Background is near-white with a cool cast;
-# accents are teal/blue-grey. Nothing should feel sharp or alarming.
+# A calm, clear palette with strong CJK stroke legibility on mobile screens.
 BG = "#F3F7F9"          # app background (pale mist)
 SURFACE = "#FFFFFF"     # cards / sheets
 SURFACE_ALT = "#E8F0F3"  # subtle panels / indicator chips
-PRIMARY = "#4A90A4"     # muted teal-blue (primary actions)
+PRIMARY = "#3B8196"     # clear teal-blue (primary actions)
 PRIMARY_SOFT = "#7FB3C4"
-ACCENT = "#6FB3A8"      # sage-teal
-TEXT = "#1F3A44"        # deep slate
-TEXT_MUTED = "#6B828C"
-DIVIDER = "#D6E2E7"
-DANGER = "#C97B63"      # warm terracotta (less alarming than red)
-SUCCESS = "#6FB3A8"
+ACCENT = "#5AA397"      # sage-teal
+TEXT = "#12252D"        # high-contrast deep slate for crisp Chinese rendering
+TEXT_MUTED = "#425863"  # darker muted slate so secondary Chinese labels stay clear
+DIVIDER = "#D0DFE5"
+DANGER = "#C56B52"      # warm terracotta
+SUCCESS = "#4F9A8E"
 
 # --- Shape / spacing ----------------------------------------------------
 RADIUS_SM = 8
@@ -34,13 +33,18 @@ PAD_LG = 24
 
 
 def build_theme() -> ft.Theme:
-    """Return a Flet Theme configured for Zen Mode.
+    """Return a Flet Theme configured for Zen Mode with crisp CJK typography.
 
-    Note: Material 3 deprecated ``background`` / ``on_background`` in favour
-    of the ``surface`` family, and Flet 0.28+ dropped them from
-    :class:`ColorScheme`. We rely on the ``surface`` tokens plus
-    ``page.bgcolor`` (set in main.py) for the overall canvas tint.
+    Android's variable CJK font renders Regular (W_400) strokes very thin on
+    high-DPI displays (e.g. Samsung S25+). Setting Medium (W_500) as the base
+    body/label weight and SemiBold/Bold (W_600/W_700) for headings and nav
+    labels makes Traditional Chinese effortlessly legible without changing
+    the calm Zen aesthetic.
     """
+    body_style = ft.TextStyle(weight=ft.FontWeight.W_500, color=TEXT, height=1.35)
+    label_style = ft.TextStyle(weight=ft.FontWeight.W_600, color=TEXT)
+    title_style = ft.TextStyle(weight=ft.FontWeight.W_700, color=TEXT)
+
     return ft.Theme(
         color_scheme_seed=PRIMARY,
         color_scheme=ft.ColorScheme(
@@ -56,6 +60,30 @@ def build_theme() -> ft.Theme:
             outline=DIVIDER,
             error=DANGER,
             on_error="#FFFFFF",
+        ),
+        text_theme=ft.TextTheme(
+            display_large=title_style,
+            display_medium=title_style,
+            display_small=title_style,
+            headline_large=title_style,
+            headline_medium=title_style,
+            headline_small=title_style,
+            title_large=title_style,
+            title_medium=title_style,
+            title_small=label_style,
+            body_large=body_style,
+            body_medium=body_style,
+            body_small=body_style,
+            label_large=label_style,
+            label_medium=label_style,
+            label_small=label_style,
+        ),
+        navigation_bar_theme=ft.NavigationBarTheme(
+            label_text_style=ft.TextStyle(
+                size=12,
+                weight=ft.FontWeight.W_600,
+                color=TEXT,
+            ),
         ),
         visual_density=ft.VisualDensity.COMFORTABLE,
         use_material3=True,

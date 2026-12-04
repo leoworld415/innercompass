@@ -45,9 +45,13 @@ def build_csv_bytes() -> bytes:
     with get_session() as s:
         # --- Mood ----------------------------------------------------
         w.writerow([]); w.writerow(["# TABLE: mood_logs"])
-        w.writerow(["date", "mood_score", "sleep_hours", "notes", "created_at"])
+        w.writerow(["date", "mood_score", "mood_morning", "mood_afternoon",
+                    "mood_evening", "sleep_hours", "notes", "created_at"])
         for m in s.query(MoodLog).order_by(MoodLog.log_date).all():
             w.writerow([m.log_date.isoformat(), m.mood_score,
+                        m.mood_morning if m.mood_morning is not None else "",
+                        m.mood_afternoon if m.mood_afternoon is not None else "",
+                        m.mood_evening if m.mood_evening is not None else "",
                         m.sleep_hours if m.sleep_hours is not None else "",
                         (m.notes or "").replace("\n", " / "),
                         m.created_at.isoformat()])
@@ -288,6 +292,15 @@ def build_doctor_report_html(period_days: int = 90) -> bytes:
         rec = summary.day_map[d]
         lvl = by_score(rec.mood_score) if rec.mood_score is not None else None
         mood_txt = f"{rec.mood_score} ({label_for(lvl)})" if lvl else "—"
+        if rec.has_intraday:
+            id_parts = []
+            if rec.mood_morning is not None:
+                id_parts.append(f"{t('log.mood.slot.morning')}:{rec.mood_morning}")
+            if rec.mood_afternoon is not None:
+                id_parts.append(f"{t('log.mood.slot.afternoon')}:{rec.mood_afternoon}")
+            if rec.mood_evening is not None:
+                id_parts.append(f"{t('log.mood.slot.evening')}:{rec.mood_evening}")
+            mood_txt += f" [{' / '.join(id_parts)}]"
         mood_color = lvl.color if lvl else "#999"
         sleep_txt = f"{rec.sleep_hours:.1f}h" if rec.sleep_hours is not None else "—"
         sleep_cls = (
