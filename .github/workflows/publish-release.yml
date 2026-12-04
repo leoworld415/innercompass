@@ -1,0 +1,39 @@
+name: Attach APK to GitHub Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.4.0)"
+        required: true
+      run_id:
+        description: "Build workflow run ID containing the APK artifact"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish-asset:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built APK artifact & upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          mkdir -p release-apk
+          gh run download "$RUN_ID" \
+            --repo "${{ github.repository }}" \
+            -n innercompass-arm64-v8a-apk \
+            -D release-apk
+          APK_SRC=$(ls release-apk/*.apk | head -n 1)
+          ASSET_PATH="release-apk/innercompass-${TAG}-arm64-v8a.apk"
+          cp "$APK_SRC" "$ASSET_PATH"
+          sha256sum "$ASSET_PATH"
+          ls -lh "$ASSET_PATH"
+          gh release upload "$TAG" "$ASSET_PATH" \
+            --repo "${{ github.repository }}" \
+            --clobber
