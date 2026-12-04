@@ -14,13 +14,14 @@ This module is what ``flet build`` ships inside the APK / IPA.
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import date
 from typing import Optional
 
 import flet as ft
 
 from database import init_db
-from utils import pin, reminders, theme
+from utils import auto_backup, native_bridge, pin, reminders, theme
 from utils.i18n import init_language, register_listener, t
 from utils.seed import seed_wisdom_if_empty
 from views import dashboard_view, history_view, log_view, settings_view, wisdom_view
@@ -357,8 +358,12 @@ def _build_app(page: ft.Page, stop_event: Optional[asyncio.Event] = None) -> ft.
     )
 
 
-def _build_pin_lock(page: ft.Page, on_unlock) -> ft.Control:
-    """A simple full-screen PIN entry overlay shown when a PIN is set."""
+def _build_pin_lock(
+    page: ft.Page,
+    on_unlock,
+    lock_ctx: Optional[dict] = None,
+) -> ft.Control:
+    """Full-screen PIN + Biometric (Fingerprint) lock screen with lockout cooldown."""
     pin_input = ft.TextField(
         label=t("app.unlock.placeholder"),
         password=True, can_reveal_password=True,
@@ -368,45 +373,126 @@ def _build_pin_lock(page: ft.Page, on_unlock) -> ft.Control:
         text_size=24,
         width=220,
     )
-    err = ft.Text("", color=theme.DANGER, size=12)
+    err = ft.Text("", color=theme.DANGER, size=12, weight=ft.FontWeight.W_600,
+                  text_align=ft.TextAlign.CENTER)
+
+    native_svc = native_bridge.get_native_service(page)
+    show_bio = pin.is_biometric_enabled() and native_svc is not None
+
+    def _safe_upd(*ctls: ft.Control) -> None:
+        for c in ctls:
+            try:
+                c.update()
+            except RuntimeError:
+                pass
 
     def try_unlock(_: ft.ControlEvent | None = None) -> None:
-        if pin.verify_pin((pin_input.value or "").strip()):
+        ok, remaining, cooldown = pin.verify_pin_detailed((pin_input.value or "").strip())
+        if ok:
             on_unlock()
+            return
+        if cooldown > 0:
+            err.value = t("app.unlock.locked_out", secs=cooldown)
         else:
-            err.value = t("app.unlock.error")
-            pin_input.value = ""
-            err.update()
-            pin_input.update()
+            err.value = t("app.unlock.error_attempts", rem=remaining)
+        pin_input.value = ""
+        _safe_upd(err, pin_input)
+
+    async def try_biometric(_e: ft.ControlEvent | None = None) -> None:
+        if native_svc is None:
+            return
+        if lock_ctx is not None:
+            lock_ctx["bio_active"] = True
+        try:
+            avail = await native_svc.can_biometric()
+            if not avail:
+                err.value = t("app.unlock.bio_unavailable")
+                _safe_upd(err)
+                return
+            res = await native_svc.authenticate_biometric(
+                title=t("app.unlock.bio_title"),
+                subtitle=t("app.unlock.bio_subtitle"),
+                cancel_text=t("app.unlock.bio_cancel"),
+            )
+            if res.get("ok"):
+                pin.reset_lockout()
+                on_unlock()
+                return
+            reason = res.get("reason", "")
+            if reason == "lockout":
+                err.value = t("app.unlock.bio_lockout")
+                _safe_upd(err)
+            elif reason not in ("cancelled", ""):
+                err.value = res.get("message") or t("app.unlock.bio_failed")
+                _safe_upd(err)
+        finally:
+            if lock_ctx is not None:
+                lock_ctx["bio_active"] = False
+                lock_ctx["bg_since"] = None
 
     pin_input.on_submit = try_unlock
+
+    # Show any active cooldown immediately when lock screen mounts
+    active_cd = pin.get_lockout_remaining_seconds()
+    if active_cd > 0:
+        err.value = t("app.unlock.locked_out", secs=active_cd)
+
+    action_controls: list[ft.Control] = [
+        ft.FilledButton(
+            content=ft.Text(t("app.unlock.button"), weight=ft.FontWeight.W_600),
+            icon=ft.Icons.LOGIN,
+            on_click=try_unlock,
+            style=ft.ButtonStyle(
+                bgcolor=theme.PRIMARY,
+                padding=ft.Padding.symmetric(horizontal=32, vertical=14),
+                shape=ft.RoundedRectangleBorder(radius=theme.RADIUS_MD),
+            ),
+        ),
+    ]
+    if show_bio:
+        action_controls.insert(
+            0,
+            ft.FilledButton(
+                content=ft.Text(t("app.unlock.bio_btn"), weight=ft.FontWeight.W_600),
+                icon=ft.Icons.FINGERPRINT,
+                on_click=try_biometric,
+                style=ft.ButtonStyle(
+                    bgcolor=theme.ACCENT,
+                    padding=ft.Padding.symmetric(horizontal=28, vertical=14),
+                    shape=ft.RoundedRectangleBorder(radius=theme.RADIUS_MD),
+                ),
+            ),
+        )
+        if hasattr(page, "run_task"):
+            async def _auto_bio() -> None:
+                await asyncio.sleep(0.35)
+                await try_biometric(None)
+            page.run_task(_auto_bio)
 
     return ft.Container(
         expand=True,
         bgcolor=theme.BG,
         alignment=ft.Alignment.CENTER,
+        padding=theme.PAD_LG,
         content=ft.Column(
             alignment=ft.MainAxisAlignment.CENTER,
             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             spacing=theme.PAD_MD,
             controls=[
-                ft.Icon(ft.Icons.LOCK_OUTLINE, size=56, color=theme.PRIMARY),
-                ft.Text(t("app.title"), size=22, weight=ft.FontWeight.W_600,
+                ft.Icon(
+                    ft.Icons.FINGERPRINT if show_bio else ft.Icons.LOCK_OUTLINE,
+                    size=56,
+                    color=theme.PRIMARY,
+                ),
+                ft.Text(t("app.title"), size=22, weight=ft.FontWeight.W_700,
                         color=theme.TEXT),
-                ft.Text(t("app.unlock.subtitle"),
-                        color=theme.TEXT_MUTED, size=13),
+                ft.Text(
+                    t("app.unlock.subtitle_bio") if show_bio else t("app.unlock.subtitle"),
+                    color=theme.TEXT_MUTED, size=13, text_align=ft.TextAlign.CENTER,
+                ),
                 pin_input,
                 err,
-                ft.FilledButton(
-                    t("app.unlock.button"),
-                    icon=ft.Icons.LOGIN,
-                    on_click=try_unlock,
-                    style=ft.ButtonStyle(
-                        bgcolor=theme.PRIMARY,
-                        padding=ft.Padding.symmetric(horizontal=32, vertical=14),
-                        shape=ft.RoundedRectangleBorder(radius=theme.RADIUS_MD),
-                    ),
-                ),
+                *action_controls,
             ],
         ),
     )
@@ -434,8 +520,16 @@ def main(page: ft.Page) -> None:
     init_language()
     page.title = t("app.title")
 
+    # Pre-register shared native Android service (OCR, Biometric, Privacy Screen, Auto-Backup)
+    native_svc = native_bridge.get_native_service(page)
+
     shell = ft.Container(expand=True)
     loop_ctl: dict[str, Optional[asyncio.Event]] = {"stop": None}
+    lock_ctx: dict = {
+        "locked": False,
+        "bio_active": False,
+        "bg_since": None,
+    }
 
     def _stop_old_loop() -> None:
         if loop_ctl["stop"] is not None:
@@ -444,19 +538,55 @@ def main(page: ft.Page) -> None:
 
     def show_app() -> None:
         _stop_old_loop()
+        lock_ctx["locked"] = False
+        lock_ctx["bg_since"] = None
         ev = asyncio.Event()
         loop_ctl["stop"] = ev
         shell.content = _build_app(page, stop_event=ev)
         shell.update()
+        # Run daily/weekly auto-backup silently once unlocked
+        native_bridge.schedule_auto_backup(page, trigger="startup")
+
+    def lock_now() -> None:
+        if not pin.is_pin_set() or lock_ctx["locked"]:
+            return
+        _stop_old_loop()
+        lock_ctx["locked"] = True
+        shell.content = _build_pin_lock(page, on_unlock=show_app, lock_ctx=lock_ctx)
+        try:
+            shell.update()
+        except RuntimeError:
+            pass
 
     def render() -> None:
         _stop_old_loop()
         if pin.is_pin_set():
-            shell.content = _build_pin_lock(page, on_unlock=show_app)
+            lock_ctx["locked"] = True
+            shell.content = _build_pin_lock(page, on_unlock=show_app, lock_ctx=lock_ctx)
         else:
+            lock_ctx["locked"] = False
             ev = asyncio.Event()
             loop_ctl["stop"] = ev
             shell.content = _build_app(page, stop_event=ev)
+            native_bridge.schedule_auto_backup(page, trigger="startup")
+
+    def on_lifecycle_change(e: ft.AppLifecycleStateChangeEvent) -> None:
+        st = getattr(e, "state", None)
+        if st in (ft.AppLifecycleState.PAUSE, ft.AppLifecycleState.HIDE):
+            if not lock_ctx["bio_active"] and lock_ctx["bg_since"] is None:
+                lock_ctx["bg_since"] = time.monotonic()
+        elif st == ft.AppLifecycleState.RESUME:
+            bg_t = lock_ctx["bg_since"]
+            lock_ctx["bg_since"] = None
+            if (
+                bg_t is not None
+                and not lock_ctx["bio_active"]
+                and not lock_ctx["locked"]
+                and pin.is_pin_set()
+                and pin.is_autolock_enabled()
+                and (time.monotonic() - bg_t) >= 15.0
+            ):
+                lock_now()
 
     def on_language_change(_code: str) -> None:
         page.title = t("app.title")
@@ -466,11 +596,22 @@ def main(page: ft.Page) -> None:
         except Exception:  # noqa: BLE001
             pass
 
+    page.on_app_lifecycle_state_change = on_lifecycle_change
     page.on_disconnect = lambda _e: _stop_old_loop()
     register_listener(on_language_change)
 
     render()
     page.add(shell)
+
+    # Apply persisted Android Privacy Screen (FLAG_SECURE) immediately after mount
+    if native_svc is not None and hasattr(page, "run_task"):
+        async def _apply_privacy() -> None:
+            await asyncio.sleep(0.2)
+            try:
+                await native_svc.set_privacy_screen(pin.is_privacy_screen_enabled())
+            except Exception:  # noqa: BLE001
+                pass
+        page.run_task(_apply_privacy)
 
 
 if __name__ == "__main__":

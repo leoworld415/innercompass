@@ -203,7 +203,7 @@ def build_full_backup_json_bytes() -> bytes:
         setting_rows = [
             {"key": row.key, "value": row.value}
             for row in s.query(AppSetting).all()
-            if row.key != "pin"
+            if row.key not in ("pin", "pin_fail_count", "pin_lock_until", "auto_backup_config")
         ]
 
     payload = {
@@ -435,10 +435,10 @@ def restore_full_backup_json_bytes(raw_bytes: bytes) -> dict[str, int]:
                 existing_wisdom.add(tk)
                 counts["wisdom"] += 1
 
-        # 7. Non-sensitive app settings (excluding PIN)
+        # 7. Non-sensitive app settings (excluding PIN & lockout counters)
         for row in data.get("app_settings", []):
             k = (row.get("key") or "").strip()
-            if not k or k == "pin":
+            if not k or k in ("pin", "pin_fail_count", "pin_lock_until", "auto_backup_config"):
                 continue
             val = str(row.get("value") or "")
             existing_set = s.get(AppSetting, k)

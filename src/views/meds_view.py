@@ -21,7 +21,7 @@ import flet as ft
 
 from database import get_session
 from models import DispensingRecord, Medication
-from utils import analytics, hago_importer, med_knowledge, reminders, theme
+from utils import analytics, hago_importer, med_knowledge, native_bridge, reminders, theme
 from utils.i18n import t
 
 
@@ -1377,6 +1377,7 @@ def open_hago_import_dialog(
             bgcolor=theme.SUCCESS,
         )
         page.show_dialog(sb)
+        native_bridge.schedule_auto_backup(page, trigger="save")
         if on_imported is not None:
             on_imported()
 

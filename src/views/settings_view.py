@@ -9,7 +9,7 @@ import flet as ft
 
 from database import get_session
 from models import Medication
-from utils import exporter, hk_resources, pin, reminders, theme
+from utils import auto_backup, exporter, hk_resources, native_bridge, pin, reminders, theme
 from utils.i18n import (
     LANG_EN, LANG_ZH, LANG_NAMES, get_language, set_language, t,
 )
@@ -513,18 +513,214 @@ def _export_dialog(
             ),
         )
 
+    # --- Auto-Backup controls inside Backup / Restore / Export dialog ---
+    ab_state = {"cfg": auto_backup.get_config()}
+    native_svc = native_bridge.get_native_service(page)
+    freq_row = ft.Row(spacing=6)
+    ab_status_txt = ft.Text("", size=11, color=theme.PRIMARY, weight=ft.FontWeight.W_600)
+    snaps_col = ft.Column(spacing=4, tight=True)
+
+    def _safe_upd(*ctls: ft.Control) -> None:
+        for c in ctls:
+            try:
+                c.update()
+            except RuntimeError:
+                pass
+
+    def _refresh_ab_ui() -> None:
+        cfg = auto_backup.get_config()
+        ab_state["cfg"] = cfg
+        if cfg.last_backup_at:
+            status_line = t("settings.autobackup.last", ts=cfg.last_backup_at)
+            if cfg.last_downloads_path:
+                status_line += f"\n{t('settings.autobackup.dl_path', path=cfg.last_downloads_path)}"
+            ab_status_txt.value = status_line
+        else:
+            ab_status_txt.value = t("settings.autobackup.never")
+
+        freq_row.controls.clear()
+        for fk, lkey in (
+            ("daily", "settings.autobackup.freq.daily"),
+            ("weekly", "settings.autobackup.freq.weekly"),
+            ("on_save", "settings.autobackup.freq.on_save"),
+        ):
+            active = cfg.frequency == fk
+            freq_row.controls.append(
+                ft.Container(
+                    expand=True,
+                    alignment=ft.Alignment.CENTER,
+                    padding=ft.Padding.symmetric(horizontal=6, vertical=6),
+                    border_radius=999,
+                    bgcolor=theme.PRIMARY if active else theme.SURFACE,
+                    border=ft.Border.all(1, theme.PRIMARY if active else theme.DIVIDER),
+                    ink=True,
+                    on_click=lambda _e, _fk=fk: _update_ab(frequency=_fk),
+                    content=ft.Text(
+                        t(lkey),
+                        size=11,
+                        weight=ft.FontWeight.W_600,
+                        color="#FFFFFF" if active else theme.TEXT,
+                    ),
+                )
+            )
+
+        snaps_col.controls.clear()
+        snaps = auto_backup.list_snapshots(limit=5)
+        if not snaps:
+            snaps_col.controls.append(
+                ft.Text(t("settings.autobackup.no_snaps"), size=11,
+                        color=theme.TEXT_MUTED, italic=True)
+            )
+        else:
+            for snap in snaps:
+                def _restore_snap(_e, p=snap.path) -> None:
+                    try:
+                        counts = exporter.restore_full_backup_json_bytes(p.read_bytes())
+                    except Exception as exc:  # noqa: BLE001
+                        _toast(page, t("settings.backup.restore_failed", err=exc), error=True)
+                        return
+                    _close(dialog, page)
+                    _toast(
+                        page,
+                        t(
+                            "settings.backup.restore_success",
+                            moods=counts["moods"],
+                            meds=counts["meds"],
+                            wisdom=counts["wisdom"],
+                        ),
+                    )
+                    if on_restored is not None:
+                        on_restored()
+
+                snaps_col.controls.append(
+                    ft.Container(
+                        bgcolor=theme.SURFACE,
+                        border_radius=theme.RADIUS_SM,
+                        border=ft.Border.all(1, theme.DIVIDER),
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=6),
+                        content=ft.Row(
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=[
+                                ft.Column(
+                                    spacing=1,
+                                    tight=True,
+                                    expand=True,
+                                    controls=[
+                                        ft.Text(snap.modified_str, size=11,
+                                                weight=ft.FontWeight.W_600, color=theme.TEXT),
+                                        ft.Text(f"{snap.filename} ({snap.size_kb} KB)",
+                                                size=10, color=theme.TEXT_MUTED),
+                                    ],
+                                ),
+                                ft.TextButton(
+                                    content=ft.Text(t("settings.autobackup.restore_snap"),
+                                                    size=11, weight=ft.FontWeight.W_600),
+                                    on_click=_restore_snap,
+                                ),
+                            ],
+                        ),
+                    )
+                )
+        _safe_upd(ab_status_txt, freq_row, snaps_col)
+
+    def _update_ab(
+        *,
+        enabled: Optional[bool] = None,
+        frequency: Optional[str] = None,
+        mirror_downloads: Optional[bool] = None,
+    ) -> None:
+        cur = auto_backup.get_config()
+        auto_backup.save_config(
+            auto_backup.AutoBackupConfig(
+                enabled=cur.enabled if enabled is None else enabled,
+                frequency=cur.frequency if frequency is None else frequency,
+                mirror_downloads=(
+                    cur.mirror_downloads if mirror_downloads is None else mirror_downloads
+                ),
+                last_backup_at=cur.last_backup_at,
+                last_downloads_path=cur.last_downloads_path,
+            )
+        )
+        _refresh_ab_ui()
+
+    async def _run_ab_now(_e: ft.ControlEvent) -> None:
+        try:
+            res = await auto_backup.run_auto_backup_async(
+                force=True,
+                trigger="manual",
+                native_service=native_svc,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _toast(page, t("settings.export.failed", err=exc), error=True)
+            return
+        _refresh_ab_ui()
+        if res is not None:
+            loc = res.downloads_path or res.local_path.name
+            _toast(page, t("settings.autobackup.now_done", loc=loc))
+
+    ab_enable_sw = ft.Switch(
+        label=t("settings.autobackup.enable"),
+        value=ab_state["cfg"].enabled,
+        active_color=theme.PRIMARY,
+        on_change=lambda e: _update_ab(enabled=bool(e.control.value)),
+    )
+    ab_dl_sw = ft.Switch(
+        label=t("settings.autobackup.mirror_dl"),
+        value=ab_state["cfg"].mirror_downloads,
+        active_color=theme.PRIMARY,
+        on_change=lambda e: _update_ab(mirror_downloads=bool(e.control.value)),
+    )
+    _refresh_ab_ui()
+
+    auto_backup_card = ft.Container(
+        bgcolor=theme.SURFACE_ALT,
+        border_radius=theme.RADIUS_MD,
+        padding=ft.Padding.symmetric(horizontal=10, vertical=10),
+        content=ft.Column(
+            spacing=6,
+            tight=True,
+            controls=[
+                ft.Text(t("settings.autobackup.heading"), size=13,
+                        weight=ft.FontWeight.W_700, color=theme.PRIMARY),
+                ab_enable_sw,
+                ft.Text(t("settings.autobackup.freq_label"), size=11,
+                        weight=ft.FontWeight.W_600, color=theme.TEXT_MUTED),
+                freq_row,
+                ab_dl_sw,
+                ab_status_txt,
+                ft.Row(
+                    controls=[
+                        ft.FilledButton(
+                            content=ft.Text(t("settings.autobackup.run_now"), size=12,
+                                            weight=ft.FontWeight.W_600),
+                            icon=ft.Icons.CLOUD_DONE_OUTLINED,
+                            on_click=_run_ab_now,
+                            expand=True,
+                            style=ft.ButtonStyle(bgcolor=theme.PRIMARY),
+                        ),
+                    ],
+                ),
+                ft.Text(t("settings.autobackup.snaps_heading"), size=11,
+                        weight=ft.FontWeight.W_600, color=theme.TEXT_MUTED),
+                snaps_col,
+            ],
+        ),
+    )
+
     dialog = ft.AlertDialog(
         modal=True,
         title=ft.Text(t("settings.export.choice_title")),
         content=ft.Container(
-            width=370,
+            width=390,
+            height=500,
             content=ft.Column(
-                tight=True,
                 scroll=ft.ScrollMode.AUTO,
                 spacing=theme.PAD_SM,
                 controls=[
                     ft.Text(t("settings.export.choice_subtitle"),
                             size=12, color=theme.TEXT_MUTED),
+                    auto_backup_card,
+                    ft.Divider(height=1, color=theme.DIVIDER),
                     option_tile(
                         t("settings.backup.full_export"),
                         ft.Icons.BACKUP_OUTLINED,
@@ -825,6 +1021,7 @@ def _med_form_dialog(
 # =========================================================================
 def _pin_dialog(page: ft.Page) -> None:
     has_pin = pin.is_pin_set()
+    native_svc = native_bridge.get_native_service(page)
     title = ft.Text(t("settings.dialog.pin.title.change") if has_pin
                     else t("settings.dialog.pin.title.set"))
 
@@ -846,36 +1043,134 @@ def _pin_dialog(page: ft.Page) -> None:
         keyboard_type=ft.KeyboardType.NUMBER,
         border_radius=theme.RADIUS_MD,
     )
-    err = ft.Text("", color=theme.DANGER, size=12)
+    err = ft.Text("", color=theme.DANGER, size=12, weight=ft.FontWeight.W_600)
+    sec_msg = ft.Text("", color=theme.SUCCESS, size=11, weight=ft.FontWeight.W_600)
+
+    def _safe_upd(*ctls: ft.Control) -> None:
+        for c in ctls:
+            try:
+                c.update()
+            except RuntimeError:
+                pass
+
+    async def _on_toggle_bio(e: ft.ControlEvent) -> None:
+        want_on = bool(e.control.value)
+        if not want_on:
+            pin.set_biometric_enabled(False)
+            sec_msg.value = t("settings.security.bio_off")
+            sec_msg.color = theme.TEXT_MUTED
+            _safe_upd(sec_msg)
+            return
+        if not pin.is_pin_set():
+            e.control.value = False
+            err.value = t("settings.security.bio_need_pin")
+            _safe_upd(e.control, err)
+            return
+        if native_svc is None:
+            e.control.value = False
+            err.value = t("settings.security.bio_mobile_only")
+            _safe_upd(e.control, err)
+            return
+        try:
+            avail = await native_svc.can_biometric()
+        except Exception:  # noqa: BLE001
+            avail = False
+        if not avail:
+            e.control.value = False
+            err.value = t("settings.security.bio_not_enrolled")
+            _safe_upd(e.control, err)
+            return
+        res = await native_svc.authenticate_biometric(
+            title=t("settings.security.bio_verify_title"),
+            subtitle=t("settings.security.bio_verify_sub"),
+            cancel_text=t("wisdom.cancel"),
+        )
+        if res.get("ok"):
+            pin.set_biometric_enabled(True)
+            err.value = ""
+            sec_msg.value = t("settings.security.bio_on")
+            sec_msg.color = theme.SUCCESS
+            _safe_upd(err, sec_msg)
+        else:
+            e.control.value = False
+            err.value = res.get("message") or t("app.unlock.bio_failed")
+            _safe_upd(e.control, err)
+
+    def _on_toggle_autolock(e: ft.ControlEvent) -> None:
+        pin.set_autolock_enabled(bool(e.control.value))
+
+    async def _on_toggle_privacy(e: ft.ControlEvent) -> None:
+        enabled = bool(e.control.value)
+        pin.set_privacy_screen_enabled(enabled)
+        if native_svc is not None:
+            try:
+                await native_svc.set_privacy_screen(enabled)
+            except Exception:  # noqa: BLE001
+                pass
+        sec_msg.value = (
+            t("settings.security.privacy_on") if enabled
+            else t("settings.security.privacy_off")
+        )
+        sec_msg.color = theme.PRIMARY if enabled else theme.TEXT_MUTED
+        _safe_upd(sec_msg)
+
+    bio_sw = ft.Switch(
+        label=t("settings.security.bio_label"),
+        value=pin.is_biometric_enabled(),
+        active_color=theme.PRIMARY,
+        on_change=_on_toggle_bio,
+    )
+    autolock_sw = ft.Switch(
+        label=t("settings.security.autolock_label"),
+        value=pin.is_autolock_enabled(),
+        active_color=theme.PRIMARY,
+        on_change=_on_toggle_autolock,
+    )
+    privacy_sw = ft.Switch(
+        label=t("settings.security.privacy_label"),
+        value=pin.is_privacy_screen_enabled(),
+        active_color=theme.PRIMARY,
+        on_change=_on_toggle_privacy,
+    )
 
     def save(_: ft.ControlEvent) -> None:
-        if has_pin:
-            cur = (current_field.value or "").strip()
-            if not pin.verify_pin(cur):
-                err.value = t("settings.dialog.pin.error.current")
-                err.update()
-                return
         new_val = (new_field.value or "").strip()
         conf_val = (confirm_field.value or "").strip()
+        # Allow closing cleanly if user only toggled security switches without changing PIN
+        if has_pin and not new_val and not conf_val and not (current_field.value or "").strip():
+            _close(dialog, page)
+            return
+        if has_pin:
+            cur = (current_field.value or "").strip()
+            ok, rem, cd = pin.verify_pin_detailed(cur)
+            if not ok:
+                err.value = (
+                    t("app.unlock.locked_out", secs=cd) if cd > 0
+                    else t("settings.dialog.pin.error.current")
+                )
+                _safe_upd(err)
+                return
         if not (4 <= len(new_val) <= 6) or not new_val.isdigit():
             err.value = t("settings.dialog.pin.error.length")
-            err.update()
+            _safe_upd(err)
             return
         if new_val != conf_val:
             err.value = t("settings.dialog.pin.error.match")
-            err.update()
+            _safe_upd(err)
             return
         pin.set_pin(new_val)
         _close(dialog, page)
+        _toast(page, t("settings.security.pin_saved"))
 
     def remove_pin(_: ft.ControlEvent) -> None:
         cur = (current_field.value or "").strip()
         if has_pin and not pin.verify_pin(cur):
             err.value = t("settings.dialog.pin.error.current")
-            err.update()
+            _safe_upd(err)
             return
         pin.clear_pin()
         _close(dialog, page)
+        _toast(page, t("settings.security.pin_removed"))
 
     actions = [ft.TextButton(t("settings.dialog.pin.cancel"),
                              on_click=lambda e: _close(dialog, page))]
@@ -890,10 +1185,28 @@ def _pin_dialog(page: ft.Page) -> None:
     dialog = ft.AlertDialog(
         modal=True, title=title,
         content=ft.Container(
-            width=340,
+            width=370,
+            height=450,
             content=ft.Column(
-                tight=True, spacing=theme.PAD_SM,
-                controls=[current_field, new_field, confirm_field, err],
+                scroll=ft.ScrollMode.AUTO,
+                spacing=theme.PAD_SM,
+                controls=[
+                    ft.Text(t("settings.security.pin_hint"), size=11,
+                            color=theme.TEXT_MUTED),
+                    current_field,
+                    new_field,
+                    confirm_field,
+                    err,
+                    ft.Divider(height=1, color=theme.DIVIDER),
+                    ft.Text(t("settings.security.extra_heading"), size=12,
+                            weight=ft.FontWeight.W_700, color=theme.PRIMARY),
+                    bio_sw,
+                    autolock_sw,
+                    privacy_sw,
+                    ft.Text(t("settings.security.privacy_hint"), size=11,
+                            color=theme.TEXT_MUTED),
+                    sec_msg,
+                ],
             ),
         ),
         actions=actions,

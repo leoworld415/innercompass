@@ -18,7 +18,7 @@ import flet as ft
 
 from database import get_session
 from models import Medication, MedicationLog, MoodLog
-from utils import analytics, reminders, side_effects, theme
+from utils import analytics, native_bridge, reminders, side_effects, theme
 from utils.i18n import get_language, t
 from utils.mood import LEVELS, MoodLevel, label_for
 
@@ -883,6 +883,7 @@ def build(
                     mood_row_db.sleep_hours = sleep_val
                     mood_row_db.notes = notes_val
             _refresh_backfill_badge()
+            native_bridge.schedule_auto_backup(page, trigger="save")
             return True
 
         def save(_e: ft.ControlEvent) -> None:

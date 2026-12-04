@@ -3,9 +3,13 @@ import 'dart:io';
 
 import 'package:flet/flet.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
 class MlKitOcrService extends FletService {
+  static const MethodChannel _nativeChannel =
+      MethodChannel('com.leochoi.innercompass/native');
+
   MlKitOcrService({required super.control});
 
   @override
@@ -30,6 +34,69 @@ class MlKitOcrService extends FletService {
           return "";
         }
         return _recognizeBytes(b64, scriptName);
+      case "can_biometric":
+        if (!Platform.isAndroid) {
+          return false;
+        }
+        try {
+          final ok = await _nativeChannel.invokeMethod<bool>("canBiometric");
+          return ok ?? false;
+        } catch (e) {
+          debugPrint("can_biometric error: $e");
+          return false;
+        }
+      case "authenticate_biometric":
+        if (!Platform.isAndroid) {
+          return {"ok": false, "reason": "unavailable", "message": ""};
+        }
+        try {
+          final res = await _nativeChannel.invokeMethod<dynamic>(
+            "authenticateBiometric",
+            {
+              "title": (args?["title"] ?? "Unlock InnerCompass").toString(),
+              "subtitle": (args?["subtitle"] ?? "").toString(),
+              "cancelText": (args?["cancel_text"] ?? "Use PIN").toString(),
+            },
+          );
+          if (res is Map) {
+            return Map<String, dynamic>.from(res);
+          }
+          return {"ok": false, "reason": "error", "message": ""};
+        } catch (e) {
+          debugPrint("authenticate_biometric error: $e");
+          return {"ok": false, "reason": "error", "message": e.toString()};
+        }
+      case "set_privacy_screen":
+        if (!Platform.isAndroid) {
+          return false;
+        }
+        try {
+          final ok = await _nativeChannel.invokeMethod<bool>(
+            "setPrivacyScreen",
+            {"enabled": args?["enabled"] == true},
+          );
+          return ok ?? false;
+        } catch (e) {
+          debugPrint("set_privacy_screen error: $e");
+          return false;
+        }
+      case "save_backup_to_downloads":
+        if (!Platform.isAndroid) {
+          return "";
+        }
+        try {
+          final savedPath = await _nativeChannel.invokeMethod<String>(
+            "saveBackupToDownloads",
+            {
+              "fileName": (args?["file_name"] ?? "inner_compass_auto_latest.json").toString(),
+              "content": (args?["content"] ?? "").toString(),
+            },
+          );
+          return savedPath ?? "";
+        } catch (e) {
+          debugPrint("save_backup_to_downloads error: $e");
+          return "";
+        }
       default:
         throw Exception("Unknown MlKitOcr method: $name");
     }

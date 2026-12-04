@@ -33,3 +33,38 @@ class MlKitOcr(ft.Service):
             {"image_base64": b64, "script": script},
         )
         return str(res or "")
+
+    async def can_biometric(self) -> bool:
+        """True if Android device has Class 3 strong biometrics (e.g. ultrasonic fingerprint)."""
+        res = await self._invoke_method("can_biometric", {})
+        return bool(res)
+
+    async def authenticate_biometric(
+        self,
+        title: str = "Unlock InnerCompass",
+        subtitle: str = "",
+        cancel_text: str = "Use PIN",
+    ) -> dict:
+        """Show native Android BiometricPrompt (BIOMETRIC_STRONG only)."""
+        res = await self._invoke_method(
+            "authenticate_biometric",
+            {"title": title, "subtitle": subtitle, "cancel_text": cancel_text},
+            timeout=120,
+        )
+        if isinstance(res, dict):
+            return res
+        return {"ok": False, "reason": "error", "message": ""}
+
+    async def set_privacy_screen(self, enabled: bool) -> bool:
+        """Enable/disable Android FLAG_SECURE (hides recent apps thumbnail & blocks screenshots)."""
+        res = await self._invoke_method("set_privacy_screen", {"enabled": bool(enabled)})
+        return bool(res)
+
+    async def save_backup_to_downloads(self, file_name: str, content: str) -> str:
+        """Mirror a JSON auto-backup to Android Downloads/InnerCompass (zero permissions)."""
+        res = await self._invoke_method(
+            "save_backup_to_downloads",
+            {"file_name": file_name, "content": content},
+            timeout=30,
+        )
+        return str(res or "")
