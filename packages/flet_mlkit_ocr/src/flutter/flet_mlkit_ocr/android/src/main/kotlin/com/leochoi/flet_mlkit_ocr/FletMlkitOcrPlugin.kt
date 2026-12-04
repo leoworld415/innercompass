@@ -155,7 +155,6 @@ class FletMlkitOcrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
                         override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                             val reason = when (errorCode) {
                                 BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED,
-                                BiometricPrompt.BIOMETRIC_ERROR_NEGATIVE_BUTTON,
                                 BiometricPrompt.BIOMETRIC_ERROR_CANCELED -> "cancelled"
                                 BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT,
                                 BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT -> "lockout"
