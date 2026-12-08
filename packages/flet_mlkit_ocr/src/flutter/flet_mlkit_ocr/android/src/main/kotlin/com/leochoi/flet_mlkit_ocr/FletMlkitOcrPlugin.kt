@@ -3,9 +3,11 @@ package com.leochoi.flet_mlkit_ocr
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
+import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.Environment
@@ -69,6 +71,12 @@ class FletMlkitOcrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
                 val fileName = call.argument<String>("fileName") ?: "inner_compass_auto_latest.json"
                 val content = call.argument<String>("content") ?: ""
                 saveBackupToDownloads(fileName, content, result)
+            }
+            "shareBackupFile" -> {
+                val fileName = call.argument<String>("fileName") ?: "inner_compass_backup.json"
+                val content = call.argument<String>("content") ?: ""
+                val chooserTitle = call.argument<String>("chooserTitle") ?: "Share Backup to Google Drive"
+                shareBackupFile(fileName, content, chooserTitle, result)
             }
             else -> result.notImplemented()
         }
@@ -194,6 +202,48 @@ class FletMlkitOcrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
         }
     }
 
+    private fun writeMediaStoreDownload(ctx: Context, fileName: String, content: String): Pair<Uri?, String> {
+        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = ctx.contentResolver
+            val relPath = Environment.DIRECTORY_DOWNLOADS + "/InnerCompass/"
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+
+            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+            val selectionArgs = arrayOf(safeName, relPath)
+            var targetUri = resolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns._ID),
+                selection,
+                selectionArgs,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val id = cursor.getLong(0)
+                    android.content.ContentUris.withAppendedId(collection, id)
+                } else null
+            }
+
+            if (targetUri == null) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                }
+                targetUri = resolver.insert(collection, values)
+            }
+
+            if (targetUri != null) {
+                resolver.openOutputStream(targetUri, "wt")?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                }
+                return Pair(targetUri, "Download/InnerCompass/$safeName")
+            }
+        }
+        return Pair(null, "")
+    }
+
     private fun saveBackupToDownloads(
         fileName: String,
         content: String,
@@ -204,48 +254,13 @@ class FletMlkitOcrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
             result.success("")
             return
         }
-        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val resolver = ctx.contentResolver
-                val relPath = Environment.DIRECTORY_DOWNLOADS + "/InnerCompass/"
-                val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-
-                // Replace previous file of the same name owned by this app so Downloads stays clean
-                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
-                val selectionArgs = arrayOf(safeName, relPath)
-                var targetUri = resolver.query(
-                    collection,
-                    arrayOf(MediaStore.MediaColumns._ID),
-                    selection,
-                    selectionArgs,
-                    null,
-                )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val id = cursor.getLong(0)
-                        android.content.ContentUris.withAppendedId(collection, id)
-                    } else null
-                }
-
-                if (targetUri == null) {
-                    val values = ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
-                        put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
-                    }
-                    targetUri = resolver.insert(collection, values)
-                }
-
-                if (targetUri != null) {
-                    resolver.openOutputStream(targetUri, "wt")?.use { out ->
-                        out.write(content.toByteArray(Charsets.UTF_8))
-                        out.flush()
-                    }
-                    result.success("Download/InnerCompass/$safeName")
-                    return
-                }
+            val (_, displayPath) = writeMediaStoreDownload(ctx, fileName, content)
+            if (displayPath.isNotEmpty()) {
+                result.success(displayPath)
+                return
             }
-            // Fallback to app external files dir (no runtime permission needed)
+            val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
             val extDir = ctx.getExternalFilesDir("backups")
             if (extDir != null) {
                 extDir.mkdirs()
@@ -257,6 +272,44 @@ class FletMlkitOcrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
             result.success("")
         } catch (_: Throwable) {
             result.success("")
+        }
+    }
+
+    private fun shareBackupFile(
+        fileName: String,
+        content: String,
+        chooserTitle: String,
+        result: MethodChannel.Result,
+    ) {
+        val act = activity
+        val ctx = act ?: appContext
+        if (ctx == null || content.isEmpty()) {
+            result.success(false)
+            return
+        }
+        try {
+            val (uri, _) = writeMediaStoreDownload(ctx, fileName, content)
+            if (uri == null || act == null) {
+                result.success(false)
+                return
+            }
+            act.runOnUiThread {
+                try {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, fileName)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val chooser = Intent.createChooser(shareIntent, chooserTitle)
+                    act.startActivity(chooser)
+                    result.success(true)
+                } catch (_: Throwable) {
+                    result.success(false)
+                }
+            }
+        } catch (_: Throwable) {
+            result.success(false)
         }
     }
 }

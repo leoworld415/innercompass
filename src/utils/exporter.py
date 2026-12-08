@@ -203,7 +203,13 @@ def build_full_backup_json_bytes() -> bytes:
         setting_rows = [
             {"key": row.key, "value": row.value}
             for row in s.query(AppSetting).all()
-            if row.key not in ("pin", "pin_fail_count", "pin_lock_until", "auto_backup_config")
+            if row.key not in (
+                "pin",
+                "pin_fail_count",
+                "pin_lock_until",
+                "auto_backup_config",
+                "backup_enc_passphrase",
+            )
         ]
 
     payload = {
@@ -220,12 +226,23 @@ def build_full_backup_json_bytes() -> bytes:
     return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
 
 
-def restore_full_backup_json_bytes(raw_bytes: bytes) -> dict[str, int]:
-    """Idempotently restore/merge an InnerCompass full JSON backup (or HA Go JSON bundle).
+def restore_full_backup_json_bytes(
+    raw_bytes: bytes,
+    password: str | None = None,
+) -> dict[str, int]:
+    """Idempotently restore/merge an InnerCompass full JSON backup (plain or AES-256 encrypted)
+    or legacy HA Go JSON bundle.
 
     Returns a summary count dict: ``moods``, ``meds``, ``med_logs``,
     ``side_effects``, ``dispensing``, ``wisdom``.
     """
+    from utils import backup_crypto
+
+    if backup_crypto.is_encrypted_backup(raw_bytes):
+        if not password:
+            raise ValueError("ENCRYPTED_PASSWORD_REQUIRED")
+        raw_bytes = backup_crypto.decrypt_backup_bytes(raw_bytes, password)
+
     text = raw_bytes.decode("utf-8-sig", errors="replace").strip()
     data = json.loads(text)
     if not isinstance(data, dict):
@@ -435,10 +452,16 @@ def restore_full_backup_json_bytes(raw_bytes: bytes) -> dict[str, int]:
                 existing_wisdom.add(tk)
                 counts["wisdom"] += 1
 
-        # 7. Non-sensitive app settings (excluding PIN & lockout counters)
+        # 7. Non-sensitive app settings (excluding PIN, lockout & backup passphrase)
         for row in data.get("app_settings", []):
             k = (row.get("key") or "").strip()
-            if not k or k in ("pin", "pin_fail_count", "pin_lock_until", "auto_backup_config"):
+            if not k or k in (
+                "pin",
+                "pin_fail_count",
+                "pin_lock_until",
+                "auto_backup_config",
+                "backup_enc_passphrase",
+            ):
                 continue
             val = str(row.get("value") or "")
             existing_set = s.get(AppSetting, k)

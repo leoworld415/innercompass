@@ -68,3 +68,21 @@ class MlKitOcr(ft.Service):
             timeout=30,
         )
         return str(res or "")
+
+    async def share_backup_file(
+        self,
+        file_name: str,
+        content: str,
+        chooser_title: str = "Share Backup to Google Drive",
+    ) -> bool:
+        """Write backup to MediaStore.Downloads and open Android Share Sheet (e.g. Google Drive)."""
+        res = await self._invoke_method(
+            "share_backup_file",
+            {
+                "file_name": file_name,
+                "content": content,
+                "chooser_title": chooser_title,
+            },
+            timeout=30,
+        )
+        return bool(res)

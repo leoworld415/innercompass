@@ -97,6 +97,24 @@ class MlKitOcrService extends FletService {
           debugPrint("save_backup_to_downloads error: $e");
           return "";
         }
+      case "share_backup_file":
+        if (!Platform.isAndroid) {
+          return false;
+        }
+        try {
+          final ok = await _nativeChannel.invokeMethod<bool>(
+            "shareBackupFile",
+            {
+              "fileName": (args?["file_name"] ?? "inner_compass_backup.json").toString(),
+              "content": (args?["content"] ?? "").toString(),
+              "chooserTitle": (args?["chooser_title"] ?? "Share Backup to Google Drive").toString(),
+            },
+          );
+          return ok ?? false;
+        } catch (e) {
+          debugPrint("share_backup_file error: $e");
+          return false;
+        }
       default:
         throw Exception("Unknown MlKitOcr method: $name");
     }

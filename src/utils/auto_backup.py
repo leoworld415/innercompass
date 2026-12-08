@@ -20,12 +20,52 @@ from typing import Optional
 
 from database import DATA_DIR, get_session
 from models import AppSetting
-from utils import exporter
+from utils import backup_crypto, exporter
 
 CONFIG_KEY = "auto_backup_config"
+ENC_PASSPHRASE_KEY = "backup_enc_passphrase"
 AUTO_BACKUP_DIR: Path = DATA_DIR / "auto_backups"
 MAX_LOCAL_SNAPSHOTS = 14
 DOWNLOADS_LATEST_NAME = "inner_compass_auto_latest.json"
+
+
+def get_backup_password() -> str:
+    """Return configured backup encryption passphrase, or empty string if unencrypted."""
+    with get_session() as s:
+        row = s.get(AppSetting, ENC_PASSPHRASE_KEY)
+        return (row.value or "").strip() if row is not None else ""
+
+
+def is_backup_encryption_enabled() -> bool:
+    return len(get_backup_password()) >= 4
+
+
+def set_backup_password(password: str) -> None:
+    pwd = (password or "").strip()
+    if len(pwd) < 4:
+        raise ValueError("Backup password must be at least 4 characters.")
+    with get_session() as s:
+        row = s.get(AppSetting, ENC_PASSPHRASE_KEY)
+        if row is None:
+            s.add(AppSetting(key=ENC_PASSPHRASE_KEY, value=pwd))
+        else:
+            row.value = pwd
+
+
+def clear_backup_password() -> None:
+    with get_session() as s:
+        row = s.get(AppSetting, ENC_PASSPHRASE_KEY)
+        if row is not None:
+            s.delete(row)
+
+
+def build_backup_payload() -> tuple[bytes, bool]:
+    """Build full JSON backup bytes, encrypting with AES-256 if a backup password is set."""
+    plain = exporter.build_full_backup_json_bytes()
+    pwd = get_backup_password()
+    if len(pwd) >= 4:
+        return backup_crypto.encrypt_backup_bytes(plain, pwd), True
+    return plain, False
 
 
 @dataclass(frozen=True)
@@ -173,7 +213,7 @@ def run_local_backup(force: bool = False, trigger: str = "startup") -> Optional[
         return None
 
     AUTO_BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    raw_bytes = exporter.build_full_backup_json_bytes()
+    raw_bytes, _is_enc = build_backup_payload()
     now = datetime.now()
     ts_str = now.strftime("%Y-%m-%d %H:%M:%S")
 
