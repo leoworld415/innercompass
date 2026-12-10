@@ -41,6 +41,14 @@ class ReminderConfig:
     lead_minutes: int = 0          # 0, 5, 10, 15
     snooze_minutes: int = DEFAULT_SNOOZE_MINUTES
     muted_med_ids: tuple[int, ...] = ()
+    # Proactive daily mood check-in reminders (Morning / Afternoon / Evening)
+    mood_enabled: bool = True
+    mood_morning_on: bool = False
+    mood_morning_time: str = "09:30"
+    mood_afternoon_on: bool = False
+    mood_afternoon_time: str = "15:00"
+    mood_evening_on: bool = True
+    mood_evening_time: str = "21:30"
 
     def is_med_enabled(self, med_id: int) -> bool:
         return self.enabled and (med_id not in self.muted_med_ids)
@@ -93,6 +101,13 @@ def get_config() -> ReminderConfig:
                 lead_minutes=int(data.get("lead_minutes", 0)),
                 snooze_minutes=int(data.get("snooze_minutes", DEFAULT_SNOOZE_MINUTES)),
                 muted_med_ids=tuple(int(x) for x in data.get("muted_med_ids", [])),
+                mood_enabled=bool(data.get("mood_enabled", True)),
+                mood_morning_on=bool(data.get("mood_morning_on", False)),
+                mood_morning_time=str(data.get("mood_morning_time", "09:30")),
+                mood_afternoon_on=bool(data.get("mood_afternoon_on", False)),
+                mood_afternoon_time=str(data.get("mood_afternoon_time", "15:00")),
+                mood_evening_on=bool(data.get("mood_evening_on", True)),
+                mood_evening_time=str(data.get("mood_evening_time", "21:30")),
             )
     except Exception:  # noqa: BLE001
         return ReminderConfig()
@@ -105,6 +120,13 @@ def save_config(cfg: ReminderConfig) -> None:
         "lead_minutes": cfg.lead_minutes,
         "snooze_minutes": cfg.snooze_minutes,
         "muted_med_ids": list(cfg.muted_med_ids),
+        "mood_enabled": cfg.mood_enabled,
+        "mood_morning_on": cfg.mood_morning_on,
+        "mood_morning_time": cfg.mood_morning_time,
+        "mood_afternoon_on": cfg.mood_afternoon_on,
+        "mood_afternoon_time": cfg.mood_afternoon_time,
+        "mood_evening_on": cfg.mood_evening_on,
+        "mood_evening_time": cfg.mood_evening_time,
     })
     with get_session() as s:
         row = s.get(AppSetting, SETTINGS_KEY)
@@ -127,9 +149,108 @@ def set_med_reminder_enabled(med_id: int, enabled: bool) -> ReminderConfig:
         lead_minutes=cfg.lead_minutes,
         snooze_minutes=cfg.snooze_minutes,
         muted_med_ids=tuple(sorted(muted)),
+        mood_enabled=cfg.mood_enabled,
+        mood_morning_on=cfg.mood_morning_on,
+        mood_morning_time=cfg.mood_morning_time,
+        mood_afternoon_on=cfg.mood_afternoon_on,
+        mood_afternoon_time=cfg.mood_afternoon_time,
+        mood_evening_on=cfg.mood_evening_on,
+        mood_evening_time=cfg.mood_evening_time,
     )
     save_config(new_cfg)
     return new_cfg
+
+
+def build_android_alarm_specs(lang: str = "zh-HK") -> list[dict]:
+    """Build daily AlarmManager specs for active scheduled meds + mood check-ins."""
+    cfg = get_config()
+    specs: list[dict] = []
+    is_zh = (lang == "zh-HK")
+
+    # 1. Scheduled (non-PRN) active medication alarms
+    if cfg.enabled:
+        with get_session() as s:
+            meds = (
+                s.query(Medication)
+                .filter(Medication.is_active.is_(True), Medication.is_prn.is_(False))
+                .order_by(Medication.schedule_time, Medication.id)
+                .all()
+            )
+            med_rows = [
+                (m.id, m.name, m.dosage, m.schedule_time, m.instructions or "")
+                for m in meds
+            ]
+        for mid, mname, dosage, sched_s, instr in med_rows:
+            if not cfg.is_med_enabled(mid):
+                continue
+            tm = parse_hhmm(sched_s)
+            if tm is None:
+                continue
+            total_mins = (tm.hour * 60 + tm.minute - cfg.lead_minutes) % (24 * 60)
+            hh, mm = divmod(total_mins, 60)
+            detail = instr.strip() if instr.strip() else dosage
+            if is_zh:
+                title = f"💊 該食藥了（{sched_s}）"
+                body = f"{mname}（{detail}）— 點此打開心內羅盤打卡記錄。"
+            else:
+                title = f"💊 Time for medication ({sched_s})"
+                body = f"{mname} ({detail}) — Tap to open InnerCompass and mark taken."
+            specs.append({
+                "id": 1000 + int(mid),
+                "hour": hh,
+                "minute": mm,
+                "channel": "innercompass_meds",
+                "title": title,
+                "body": body,
+            })
+
+    # 2. Proactive Mood Check-in alarms (Morning / Afternoon / Evening)
+    if cfg.mood_enabled:
+        mood_slots = [
+            (
+                2001,
+                cfg.mood_morning_on,
+                cfg.mood_morning_time,
+                "🌅 早安！記低上午心情",
+                "花 10 秒點按記錄上午情緒狀態，陪你平穩展開今日。",
+                "🌅 Morning Mood Check-in",
+                "Take 10 seconds to log your morning mood in InnerCompass.",
+            ),
+            (
+                2002,
+                cfg.mood_afternoon_on,
+                cfg.mood_afternoon_time,
+                "☀️ 下午情緒小記",
+                "下午情緒有冇起伏？花 10 秒記低，幫自己同醫生掌握日內變化。",
+                "☀️ Afternoon Mood Check-in",
+                "How is your afternoon going? Tap to log your mid-day mood.",
+            ),
+            (
+                2003,
+                cfg.mood_evening_on,
+                cfg.mood_evening_time,
+                "🌙 晚上記錄心情與睡眠",
+                "睡前花 10 秒記錄今日情緒、晚上狀態與睡眠時間，保持穩定節奏。",
+                "🌙 Evening Mood & Sleep Check-in",
+                "Take 10 seconds before bed to log today’s mood and sleep.",
+            ),
+        ]
+        for aid, is_on, time_s, zh_t, zh_b, en_t, en_b in mood_slots:
+            if not is_on:
+                continue
+            tm = parse_hhmm(time_s)
+            if tm is None:
+                continue
+            specs.append({
+                "id": aid,
+                "hour": tm.hour,
+                "minute": tm.minute,
+                "channel": "innercompass_mood",
+                "title": zh_t if is_zh else en_t,
+                "body": zh_b if is_zh else en_b,
+            })
+
+    return specs
 
 
 # ---------------------------------------------------------------------------

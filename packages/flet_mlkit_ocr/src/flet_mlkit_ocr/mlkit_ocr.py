@@ -86,3 +86,32 @@ class MlKitOcr(ft.Service):
             timeout=30,
         )
         return bool(res)
+
+    async def request_notification_permission(self) -> bool:
+        """Request Android 13+ POST_NOTIFICATIONS runtime permission."""
+        res = await self._invoke_method("request_notification_permission", {}, timeout=60)
+        return bool(res)
+
+    async def sync_daily_reminders(self, alarms_json: str) -> int:
+        """Schedule all daily Medication + Mood alarms in Android AlarmManager."""
+        res = await self._invoke_method(
+            "sync_daily_reminders",
+            {"alarms_json": alarms_json},
+            timeout=30,
+        )
+        return int(res or 0)
+
+    async def show_instant_notification(
+        self,
+        notif_id: int,
+        channel: str,
+        title: str,
+        body: str,
+    ) -> bool:
+        """Display an immediate Android system notification."""
+        res = await self._invoke_method(
+            "show_instant_notification",
+            {"id": int(notif_id), "channel": channel, "title": title, "body": body},
+            timeout=15,
+        )
+        return bool(res)

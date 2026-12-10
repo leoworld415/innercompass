@@ -544,8 +544,24 @@ def main(page: ft.Page) -> None:
         loop_ctl["stop"] = ev
         shell.content = _build_app(page, stop_event=ev)
         shell.update()
-        # Run daily/weekly auto-backup silently once unlocked
+        # Run daily/weekly auto-backup & sync native Android daily Med + Mood alarms
         native_bridge.schedule_auto_backup(page, trigger="startup")
+        _sync_reminders_with_first_prompt()
+
+    def _sync_reminders_with_first_prompt() -> None:
+        from database import get_session
+        from models import AppSetting
+
+        first_prompt = False
+        try:
+            with get_session() as s:
+                row = s.get(AppSetting, "notif_perm_prompted")
+                if row is None:
+                    s.add(AppSetting(key="notif_perm_prompted", value="1"))
+                    first_prompt = True
+        except Exception:  # noqa: BLE001
+            first_prompt = False
+        native_bridge.schedule_reminder_sync(page, request_permission=first_prompt)
 
     def lock_now() -> None:
         if not pin.is_pin_set() or lock_ctx["locked"]:
@@ -569,6 +585,7 @@ def main(page: ft.Page) -> None:
             loop_ctl["stop"] = ev
             shell.content = _build_app(page, stop_event=ev)
             native_bridge.schedule_auto_backup(page, trigger="startup")
+            _sync_reminders_with_first_prompt()
 
     def on_lifecycle_change(e: ft.AppLifecycleStateChangeEvent) -> None:
         st = getattr(e, "state", None)

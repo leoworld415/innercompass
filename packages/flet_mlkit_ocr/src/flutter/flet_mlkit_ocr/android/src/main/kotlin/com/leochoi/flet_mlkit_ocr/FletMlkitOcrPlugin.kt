@@ -18,13 +18,25 @@ import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.PluginRegistry
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
-class FletMlkitOcrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware {
+class FletMlkitOcrPlugin :
+    FlutterPlugin,
+    MethodChannel.MethodCallHandler,
+    ActivityAware,
+    PluginRegistry.RequestPermissionsResultListener {
+
+    companion object {
+        private const val REQ_POST_NOTIFICATIONS = 9415
+    }
+
     private var channel: MethodChannel? = null
     private var appContext: Context? = null
     private var activity: Activity? = null
+    private var activityBinding: ActivityPluginBinding? = null
+    private var pendingNotifPermResult: MethodChannel.Result? = null
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         appContext = binding.applicationContext
@@ -40,18 +52,38 @@ class FletMlkitOcrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activity = binding.activity
+        activityBinding = binding
+        binding.addRequestPermissionsResultListener(this)
     }
 
     override fun onDetachedFromActivityForConfigChanges() {
+        activityBinding?.removeRequestPermissionsResultListener(this)
+        activityBinding = null
         activity = null
     }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
         activity = binding.activity
+        activityBinding = binding
+        binding.addRequestPermissionsResultListener(this)
     }
 
     override fun onDetachedFromActivity() {
+        activityBinding?.removeRequestPermissionsResultListener(this)
+        activityBinding = null
         activity = null
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ): Boolean {
+        if (requestCode != REQ_POST_NOTIFICATIONS) return false
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        pendingNotifPermResult?.success(granted)
+        pendingNotifPermResult = null
+        return true
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -77,6 +109,28 @@ class FletMlkitOcrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
                 val content = call.argument<String>("content") ?: ""
                 val chooserTitle = call.argument<String>("chooserTitle") ?: "Share Backup to Google Drive"
                 shareBackupFile(fileName, content, chooserTitle, result)
+            }
+            "requestNotificationPermission" -> requestNotificationPermission(result)
+            "syncDailyReminders" -> {
+                val alarmsJson = call.argument<String>("alarmsJson") ?: "[]"
+                val ctx = appContext ?: activity
+                if (ctx == null) {
+                    result.success(0)
+                } else {
+                    result.success(ReminderScheduler.syncAlarms(ctx, alarmsJson))
+                }
+            }
+            "showInstantNotification" -> {
+                val ctx = appContext ?: activity
+                val id = call.argument<Int>("id") ?: 9901
+                val channel = call.argument<String>("channel") ?: ReminderScheduler.CHANNEL_MEDS
+                val title = call.argument<String>("title") ?: "InnerCompass"
+                val body = call.argument<String>("body") ?: ""
+                if (ctx == null) {
+                    result.success(false)
+                } else {
+                    result.success(ReminderScheduler.showNotification(ctx, id, channel, title, body))
+                }
             }
             else -> result.notImplemented()
         }
@@ -310,6 +364,39 @@ class FletMlkitOcrPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
             }
         } catch (_: Throwable) {
             result.success(false)
+        }
+    }
+
+    private fun requestNotificationPermission(result: MethodChannel.Result) {
+        val ctx = activity ?: appContext
+        if (ctx == null) {
+            result.success(false)
+            return
+        }
+        ReminderScheduler.ensureChannels(ctx)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            result.success(true)
+            return
+        }
+        val perm = "android.permission.POST_NOTIFICATIONS"
+        if (ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) {
+            result.success(true)
+            return
+        }
+        val act = activity
+        if (act == null) {
+            result.success(false)
+            return
+        }
+        pendingNotifPermResult?.success(false)
+        pendingNotifPermResult = result
+        act.runOnUiThread {
+            try {
+                act.requestPermissions(arrayOf(perm), REQ_POST_NOTIFICATIONS)
+            } catch (_: Throwable) {
+                pendingNotifPermResult?.success(false)
+                pendingNotifPermResult = null
+            }
         }
     }
 }

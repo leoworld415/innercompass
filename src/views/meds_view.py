@@ -437,6 +437,7 @@ def open_med_hub_dialog(
                     obj = s.get(Medication, mid)
                     if obj is not None:
                         obj.is_active = not obj.is_active
+                native_bridge.schedule_reminder_sync(page)
                 _refresh()
                 _notify()
 
@@ -445,6 +446,7 @@ def open_med_hub_dialog(
                     obj = s.get(Medication, mid)
                     if obj is not None:
                         s.delete(obj)
+                native_bridge.schedule_reminder_sync(page)
                 _refresh()
                 _notify()
 
@@ -876,6 +878,7 @@ def open_med_form_dialog(
             reminders.set_med_reminder_enabled(
                 saved_id, (not is_prn_val) and bool(reminder_sw.value)
             )
+        native_bridge.schedule_reminder_sync(page)
         if not is_edit:
             import threading
             if med_knowledge.match_offline_guide(n) is not None:
@@ -1378,6 +1381,7 @@ def open_hago_import_dialog(
         )
         page.show_dialog(sb)
         native_bridge.schedule_auto_backup(page, trigger="save")
+        native_bridge.schedule_reminder_sync(page)
         if on_imported is not None:
             on_imported()
 

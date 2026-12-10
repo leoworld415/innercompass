@@ -115,6 +115,50 @@ class MlKitOcrService extends FletService {
           debugPrint("share_backup_file error: $e");
           return false;
         }
+      case "request_notification_permission":
+        if (!Platform.isAndroid) {
+          return false;
+        }
+        try {
+          final ok = await _nativeChannel.invokeMethod<bool>("requestNotificationPermission");
+          return ok ?? false;
+        } catch (e) {
+          debugPrint("request_notification_permission error: $e");
+          return false;
+        }
+      case "sync_daily_reminders":
+        if (!Platform.isAndroid) {
+          return 0;
+        }
+        try {
+          final cnt = await _nativeChannel.invokeMethod<int>(
+            "syncDailyReminders",
+            {"alarmsJson": (args?["alarms_json"] ?? "[]").toString()},
+          );
+          return cnt ?? 0;
+        } catch (e) {
+          debugPrint("sync_daily_reminders error: $e");
+          return 0;
+        }
+      case "show_instant_notification":
+        if (!Platform.isAndroid) {
+          return false;
+        }
+        try {
+          final ok = await _nativeChannel.invokeMethod<bool>(
+            "showInstantNotification",
+            {
+              "id": args?["id"] ?? 9901,
+              "channel": (args?["channel"] ?? "innercompass_meds").toString(),
+              "title": (args?["title"] ?? "InnerCompass").toString(),
+              "body": (args?["body"] ?? "").toString(),
+            },
+          );
+          return ok ?? false;
+        } catch (e) {
+          debugPrint("show_instant_notification error: $e");
+          return false;
+        }
       default:
         throw Exception("Unknown MlKitOcr method: $name");
     }
