@@ -63,6 +63,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install "flet==0.84.0" "sqlalchemy>=2.0" setuptools wheel
 
+      - name: Run automated unit & UI smoke tests
+        run: |
+          python -m compileall -q src tests
+          python -m unittest discover -s tests -v
+
       - name: Build local ML Kit OCR extension wheel
         run: |
           mkdir -p wheels
@@ -100,7 +105,7 @@ jobs:
               --no-rich-output \
               --yes \
               --skip-flutter-doctor \
-              --build-version 0.6.0 \
+              --build-version 0.6.1 \
               --build-number "${{ github.run_number }}"
           else
             flet build apk \
@@ -108,7 +113,7 @@ jobs:
               --no-rich-output \
               --yes \
               --skip-flutter-doctor \
-              --build-version 0.6.0 \
+              --build-version 0.6.1 \
               --build-number "${{ github.run_number }}"
           fi
           ls -lh build/apk/
