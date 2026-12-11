@@ -18,3 +18,5 @@ flutter:
       android:
         package: com.leochoi.flet_mlkit_ocr
         pluginClass: FletMlkitOcrPlugin
+      ios:
+        pluginClass: FletMlkitOcrPlugin

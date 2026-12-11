@@ -119,6 +119,17 @@ class TestViewsSmoke(unittest.TestCase):
         ]
         self.assertEqual(flet_deprecations, [], f"Dialog Flet warnings: {flet_deprecations}")
 
+    def test_ios_platform_shell_and_views_build_cleanly(self) -> None:
+        import main as app_main
+
+        page = _DummyPage()
+        page.platform = ft.PagePlatform.IOS
+        i18n.init_language()
+        self.assertIsNotNone(app_main._build_app(page))
+        self.assertIsNotNone(dashboard_view.build(page))
+        self.assertIsNotNone(log_view.build(page))
+        self.assertIsNotNone(settings_view.build(page))
+
 
 if __name__ == "__main__":
     unittest.main()

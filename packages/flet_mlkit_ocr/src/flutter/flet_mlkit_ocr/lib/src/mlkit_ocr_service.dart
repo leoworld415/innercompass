@@ -35,7 +35,7 @@ class MlKitOcrService extends FletService {
         }
         return _recognizeBytes(b64, scriptName);
       case "can_biometric":
-        if (!Platform.isAndroid) {
+        if (!Platform.isAndroid && !Platform.isIOS) {
           return false;
         }
         try {
@@ -46,7 +46,7 @@ class MlKitOcrService extends FletService {
           return false;
         }
       case "authenticate_biometric":
-        if (!Platform.isAndroid) {
+        if (!Platform.isAndroid && !Platform.isIOS) {
           return {"ok": false, "reason": "unavailable", "message": ""};
         }
         try {
@@ -67,7 +67,7 @@ class MlKitOcrService extends FletService {
           return {"ok": false, "reason": "error", "message": e.toString()};
         }
       case "set_privacy_screen":
-        if (!Platform.isAndroid) {
+        if (!Platform.isAndroid && !Platform.isIOS) {
           return false;
         }
         try {
@@ -81,7 +81,7 @@ class MlKitOcrService extends FletService {
           return false;
         }
       case "save_backup_to_downloads":
-        if (!Platform.isAndroid) {
+        if (!Platform.isAndroid && !Platform.isIOS) {
           return "";
         }
         try {
@@ -98,7 +98,7 @@ class MlKitOcrService extends FletService {
           return "";
         }
       case "share_backup_file":
-        if (!Platform.isAndroid) {
+        if (!Platform.isAndroid && !Platform.isIOS) {
           return false;
         }
         try {
@@ -116,7 +116,7 @@ class MlKitOcrService extends FletService {
           return false;
         }
       case "request_notification_permission":
-        if (!Platform.isAndroid) {
+        if (!Platform.isAndroid && !Platform.isIOS) {
           return false;
         }
         try {
@@ -127,7 +127,7 @@ class MlKitOcrService extends FletService {
           return false;
         }
       case "sync_daily_reminders":
-        if (!Platform.isAndroid) {
+        if (!Platform.isAndroid && !Platform.isIOS) {
           return 0;
         }
         try {
@@ -141,7 +141,7 @@ class MlKitOcrService extends FletService {
           return 0;
         }
       case "show_instant_notification":
-        if (!Platform.isAndroid) {
+        if (!Platform.isAndroid && !Platform.isIOS) {
           return false;
         }
         try {

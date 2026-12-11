@@ -1,0 +1,209 @@
+name: Build iOS IPA (iPhone / iPad)
+
+on:
+  push:
+    branches: [ios]
+  workflow_dispatch:
+    inputs:
+      build_target:
+        description: "Build target (ipa = device IPA, ios-simulator = Simulator .app)"
+        required: true
+        default: "ipa"
+        type: choice
+        options:
+          - ipa
+          - ios-simulator
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Set up Flutter 3.41.4
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.4"
+          channel: "stable"
+          cache: true
+
+      - name: Install Flet & dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install "flet==0.84.0" "sqlalchemy>=2.0" setuptools wheel
+
+      - name: Run automated unit & UI smoke tests
+        run: |
+          python -m compileall -q src tests
+          python -m unittest discover -s tests -v
+
+      - name: Build local native plugin wheel (Android + iOS Swift)
+        run: |
+          mkdir -p wheels
+          python -m pip wheel --no-deps ./packages/flet_mlkit_ocr -w ./wheels
+          python -c "
+          import zipfile, pathlib
+          whl = next(pathlib.Path('wheels').glob('*.whl'))
+          with zipfile.ZipFile(whl) as zf:
+              names = '\n'.join(zf.namelist())
+              for f in ['flet_mlkit_ocr.podspec', 'FletMlkitOcrPlugin.swift', 'BiometricHelper.swift', 'BackupStorageHelper.swift', 'ReminderScheduler.swift']:
+                  assert f in names, f'Missing iOS file in wheel: {f}'
+          print('[PASS] Wheel contains full iOS Swift native plugin')
+          "
+          ls -lh wheels/
+
+      - name: Prepare iOS 15.5 Flet build template (required by Google ML Kit)
+        run: |
+          python -c "
+          import pathlib, urllib.request, zipfile
+          url = 'https://github.com/flet-dev/flet/releases/download/v0.84.0/flet-build-template.zip'
+          zip_path = pathlib.Path('/tmp/flet-build-template.zip')
+          urllib.request.urlretrieve(url, zip_path)
+          out_dir = pathlib.Path('/tmp/flet-ios155-template')
+          with zipfile.ZipFile(zip_path) as zf:
+              zf.extractall(out_dir)
+
+          podfile = next(out_dir.rglob('ios/Podfile'))
+          txt = podfile.read_text(encoding='utf-8')
+          txt = txt.replace(\"platform :ios, '13.0'\", \"platform :ios, '15.5'\")
+          txt = txt.replace(
+              'flutter_additional_ios_build_settings(target)',
+              'flutter_additional_ios_build_settings(target)\n    target.build_configurations.each { |c| c.build_settings[\"IPHONEOS_DEPLOYMENT_TARGET\"] = \"15.5\" }'
+          )
+          podfile.write_text(txt, encoding='utf-8')
+
+          pbx = next(out_dir.rglob('ios/Runner.xcodeproj/project.pbxproj'))
+          pbx_txt = pbx.read_text(encoding='utf-8')
+          pbx_txt = pbx_txt.replace('IPHONEOS_DEPLOYMENT_TARGET = 13.0;', 'IPHONEOS_DEPLOYMENT_TARGET = 15.5;')
+          pbx.write_text(pbx_txt, encoding='utf-8')
+          print('[PASS] Patched Flet iOS template deployment target to 15.5')
+          "
+
+      - name: Import Apple Signing Certificate & Provisioning Profile (optional)
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$APPLE_CERT_P12_BASE64" ] && [ -n "$APPLE_PROVISIONING_PROFILE_BASE64" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "Configuring Apple code signing..."
+            KEYCHAIN_PATH="$RUNNER_TEMP/ios-signing.keychain-db"
+            KEYCHAIN_PASS="$(uuidgen)"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+            printf '%s' "$APPLE_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH"
+            security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+            mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+            PROFILE_PATH="$RUNNER_TEMP/profile.mobileprovision"
+            printf '%s' "$APPLE_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$PROFILE_PATH"
+            PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' /dev/stdin <<< "$(security cms -D -i "$PROFILE_PATH")")
+            PROFILE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' /dev/stdin <<< "$(security cms -D -i "$PROFILE_PATH")")
+            cp "$PROFILE_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
+
+            echo "IOS_SIGNED=true" >> "$GITHUB_ENV"
+            echo "IOS_PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
+            echo "IOS_TEAM_ID=$APPLE_TEAM_ID" >> "$GITHUB_ENV"
+            echo "Apple signing configured (profile: $PROFILE_NAME)."
+          else
+            echo "IOS_SIGNED=false" >> "$GITHUB_ENV"
+            echo "No Apple Developer signing secrets set -> building unsigned sideload-ready IPA (for AltStore / SideStore / Sideloadly)."
+          fi
+
+      - name: Build iOS App
+        env:
+          BUILD_TARGET: ${{ github.event.inputs.build_target || 'ipa' }}
+          APPLE_SIGNING_CERTIFICATE: ${{ secrets.APPLE_SIGNING_CERTIFICATE }}
+        run: |
+          if [ "$BUILD_TARGET" = "ios-simulator" ]; then
+            flet build ios-simulator \
+              --no-rich-output \
+              --yes \
+              --skip-flutter-doctor \
+              --template /tmp/flet-ios155-template \
+              --template-dir build \
+              --build-version 0.6.2 \
+              --build-number "${{ github.run_number }}"
+          elif [ "$IOS_SIGNED" = "true" ]; then
+            EXTRA_ARGS=()
+            if [ -n "$APPLE_SIGNING_CERTIFICATE" ]; then
+              EXTRA_ARGS+=(--signing-certificate "$APPLE_SIGNING_CERTIFICATE")
+            fi
+            flet build ipa \
+              --no-rich-output \
+              --yes \
+              --skip-flutter-doctor \
+              --template /tmp/flet-ios155-template \
+              --template-dir build \
+              --team "$IOS_TEAM_ID" \
+              --provisioning-profile "$IOS_PROFILE_NAME" \
+              --export-method ad-hoc \
+              "${EXTRA_ARGS[@]}" \
+              --build-version 0.6.2 \
+              --build-number "${{ github.run_number }}"
+          else
+            flet build ipa \
+              --no-rich-output \
+              --yes \
+              --skip-flutter-doctor \
+              --template /tmp/flet-ios155-template \
+              --template-dir build \
+              --build-version 0.6.2 \
+              --build-number "${{ github.run_number }}"
+          fi
+
+      - name: Package IPA Artifact
+        env:
+          BUILD_TARGET: ${{ github.event.inputs.build_target || 'ipa' }}
+        run: |
+          mkdir -p dist-ios
+          if [ "$BUILD_TARGET" = "ios-simulator" ]; then
+            APP_DIR=$(find build/ios-simulator -maxdepth 2 -name "*.app" | head -n 1)
+            (cd "$(dirname "$APP_DIR")" && zip -qry "$GITHUB_WORKSPACE/dist-ios/innercompass-ios-simulator.app.zip" "$(basename "$APP_DIR")")
+          else
+            SIGNED_IPA=$(find build/ipa -name "*.ipa" | head -n 1 || true)
+            if [ -n "$SIGNED_IPA" ]; then
+              cp "$SIGNED_IPA" dist-ios/innercompass-ios-signed.ipa
+            else
+              APP_BUNDLE=$(find build/ipa -path "*.xcarchive/Products/Applications/*.app" -maxdepth 4 | head -n 1)
+              if [ -z "$APP_BUNDLE" ]; then
+                echo "ERROR: Could not locate Runner.app inside build/ipa/*.xcarchive"
+                find build/ipa -maxdepth 4
+                exit 1
+              fi
+              WORK_DIR="$RUNNER_TEMP/ipa_stage"
+              rm -rf "$WORK_DIR"
+              mkdir -p "$WORK_DIR/Payload"
+              cp -R "$APP_BUNDLE" "$WORK_DIR/Payload/"
+              (cd "$WORK_DIR" && zip -qry "$GITHUB_WORKSPACE/dist-ios/innercompass-ios-unsigned.ipa" Payload)
+            fi
+          fi
+          ls -lh dist-ios/
+
+      - name: Clean up temporary signing files
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/profile.mobileprovision"
+          rm -rf "$RUNNER_TEMP/ios-signing.keychain-db"
+
+      - name: Upload iOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: innercompass-ios-${{ github.event.inputs.build_target || 'ipa' }}
+          path: dist-ios/*
+          retention-days: 30
+          if-no-files-found: error

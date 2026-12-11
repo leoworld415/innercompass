@@ -47,6 +47,16 @@ dependencies = ["flet-mlkit-ocr"]
 [tool.flet.android.dev_packages]
 flet-mlkit-ocr = "wheels/flet_mlkit_ocr-0.1.0-py3-none-any.whl"
 
-# iOS — no network / tracking permissions either.
+# iOS — 100% offline ML Kit OCR, Face ID/Touch ID, Files app backup, local notifications.
 [tool.flet.ios]
-info = { NSAppTransportSecurity = { NSAllowsArbitraryLoads = false } }
+dependencies = ["flet-mlkit-ocr"]
+
+[tool.flet.ios.dev_packages]
+flet-mlkit-ocr = "wheels/flet_mlkit_ocr-0.1.0-py3-none-any.whl"
+
+[tool.flet.ios.info]
+NSFaceIDUsageDescription = "Unlock InnerCompass with Face ID to protect your private mood and medication logs."
+NSPhotoLibraryUsageDescription = "Select HA Go medication screenshots from Photos for offline on-device OCR import."
+UIFileSharingEnabled = true
+LSSupportsOpeningDocumentsInPlace = true
+NSAppTransportSecurity = { NSAllowsArbitraryLoads = false }
