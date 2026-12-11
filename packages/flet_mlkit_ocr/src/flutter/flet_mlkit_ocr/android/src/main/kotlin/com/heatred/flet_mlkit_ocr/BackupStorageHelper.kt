@@ -1,4 +1,4 @@
-package com.leochoi.flet_mlkit_ocr
+package com.heatred.flet_mlkit_ocr
 
 import android.app.Activity
 import android.content.ContentUris

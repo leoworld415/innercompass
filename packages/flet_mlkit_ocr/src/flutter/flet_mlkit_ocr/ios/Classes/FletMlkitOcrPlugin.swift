@@ -3,14 +3,14 @@ import UIKit
 import UserNotifications
 
 /// Native iOS MethodChannel router for InnerCompass.
-/// Mirrors the Android plugin channel ("com.leochoi.innercompass/native") so the
+/// Mirrors the Android plugin channel ("com.heatred.innercompass/native") so the
 /// shared Python & Dart codebase works identically across Android and iOS.
 @objc public class FletMlkitOcrPlugin: NSObject, FlutterPlugin, UNUserNotificationCenterDelegate {
     private static var sharedInstance: FletMlkitOcrPlugin?
 
     @objc public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(
-            name: "com.leochoi.innercompass/native",
+            name: "com.heatred.innercompass/native",
             binaryMessenger: registrar.messenger()
         )
         let instance = FletMlkitOcrPlugin()

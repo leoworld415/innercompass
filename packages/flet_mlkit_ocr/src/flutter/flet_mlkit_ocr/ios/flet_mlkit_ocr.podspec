@@ -9,7 +9,7 @@ Pod::Spec.new do |s|
   DESC
   s.homepage         = 'https://github.com/leoworld415/innercompass'
   s.license          = { :type => 'MIT' }
-  s.author           = { 'Leo Choi' => 'leoworld415@gmail.com' }
+  s.author           = { 'heatred' => 'leoworld415@gmail.com' }
   s.source           = { :path => '.' }
   s.source_files     = 'Classes/**/*'
   s.dependency 'Flutter'

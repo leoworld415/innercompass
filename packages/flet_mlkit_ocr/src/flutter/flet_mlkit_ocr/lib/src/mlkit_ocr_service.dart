@@ -8,7 +8,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 
 class MlKitOcrService extends FletService {
   static const MethodChannel _nativeChannel =
-      MethodChannel('com.leochoi.innercompass/native');
+      MethodChannel('com.heatred.innercompass/native');
 
   MlKitOcrService({required super.control});
 

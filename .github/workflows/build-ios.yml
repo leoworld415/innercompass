@@ -136,7 +136,7 @@ jobs:
               --skip-flutter-doctor \
               --template /tmp/flet-ios155-template \
               --template-dir build \
-              --build-version 0.6.2 \
+              --build-version 0.6.3 \
               --build-number "${{ github.run_number }}"
           elif [ "$IOS_SIGNED" = "true" ]; then
             EXTRA_ARGS=()
@@ -153,7 +153,7 @@ jobs:
               --provisioning-profile "$IOS_PROFILE_NAME" \
               --export-method ad-hoc \
               "${EXTRA_ARGS[@]}" \
-              --build-version 0.6.2 \
+              --build-version 0.6.3 \
               --build-number "${{ github.run_number }}"
           else
             flet build ipa \
@@ -162,7 +162,7 @@ jobs:
               --skip-flutter-doctor \
               --template /tmp/flet-ios155-template \
               --template-dir build \
-              --build-version 0.6.2 \
+              --build-version 0.6.3 \
               --build-number "${{ github.run_number }}"
           fi
 

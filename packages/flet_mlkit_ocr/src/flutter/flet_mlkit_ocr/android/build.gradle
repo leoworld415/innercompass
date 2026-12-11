@@ -1,11 +1,11 @@
-group = "com.leochoi.flet_mlkit_ocr"
+group = "com.heatred.flet_mlkit_ocr"
 version = "0.1.0"
 
 apply plugin: "com.android.library"
 apply plugin: "kotlin-android"
 
 android {
-    namespace = "com.leochoi.flet_mlkit_ocr"
+    namespace = "com.heatred.flet_mlkit_ocr"
     compileSdk = 36
 
     compileOptions {

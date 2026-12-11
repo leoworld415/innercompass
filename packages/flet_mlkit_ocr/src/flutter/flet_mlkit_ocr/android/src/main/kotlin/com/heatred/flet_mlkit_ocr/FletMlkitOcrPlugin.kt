@@ -1,4 +1,4 @@
-package com.leochoi.flet_mlkit_ocr
+package com.heatred.flet_mlkit_ocr
 
 import android.app.Activity
 import android.content.Context
@@ -34,7 +34,7 @@ class FletMlkitOcrPlugin :
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         appContext = binding.applicationContext
-        channel = MethodChannel(binding.binaryMessenger, "com.leochoi.innercompass/native")
+        channel = MethodChannel(binding.binaryMessenger, "com.heatred.innercompass/native")
         channel?.setMethodCallHandler(this)
     }
 
