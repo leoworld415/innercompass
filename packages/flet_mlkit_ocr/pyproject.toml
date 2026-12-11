@@ -23,5 +23,5 @@ flutter = [
     "flet_mlkit_ocr/lib/src/*",
     "flet_mlkit_ocr/android/*",
     "flet_mlkit_ocr/android/src/main/*",
-    "flet_mlkit_ocr/android/src/main/kotlin/com/leochoi/flet_mlkit_ocr/*",
+    "flet_mlkit_ocr/android/src/main/kotlin/com/heatred/flet_mlkit_ocr/*",
 ]

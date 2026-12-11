@@ -7,10 +7,10 @@
 
     <application>
         <receiver
-            android:name="com.leochoi.flet_mlkit_ocr.ReminderReceiver"
+            android:name="com.heatred.flet_mlkit_ocr.ReminderReceiver"
             android:exported="false" />
         <receiver
-            android:name="com.leochoi.flet_mlkit_ocr.BootReceiver"
+            android:name="com.heatred.flet_mlkit_ocr.BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

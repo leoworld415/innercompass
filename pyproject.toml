@@ -12,11 +12,11 @@
 
 [project]
 name = "innercompass"
-version = "0.6.2"
+version = "0.6.3"
 description = "Local-first Bipolar Disorder tracking & clinical review app."
 readme = "README.md"
 requires-python = ">=3.10"
-authors = [{ name = "Leo Choi", email = "leoworld415@gmail.com" }]
+authors = [{ name = "heatred", email = "leoworld415@gmail.com" }]
 dependencies = [
     "flet==0.84.0",
     "sqlalchemy>=2.0",
@@ -25,10 +25,10 @@ dependencies = [
 # --- Flet packaging metadata ------------------------------------------------
 [tool.flet]
 # App id (reverse-DNS); shown in stores and used for filesystem isolation.
-org = "com.leochoi"
+org = "com.heatred"
 product = "InnerCompass"
-company = "Leo Choi"
-copyright = "Copyright (C) 2026 Leo Choi"
+company = "heatred"
+copyright = "Copyright (C) 2026 heatred"
 
 [tool.flet.app]
 # Folder that contains main.py and all app modules / assets.
