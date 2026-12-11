@@ -77,7 +77,7 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-def load_language() -> None:
+def init_language() -> None:
     """Load the persisted language from AppSetting on app start."""
     global _active
     try:
@@ -87,6 +87,9 @@ def load_language() -> None:
                 _active = row.value
     except Exception:  # noqa: BLE001 — pre-init_db calls are tolerated.
         pass
+
+
+load_language = init_language
 
 
 def get_language() -> str:

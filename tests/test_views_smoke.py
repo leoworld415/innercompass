@@ -51,6 +51,29 @@ class TestViewsSmoke(unittest.TestCase):
         test_env.reset_test_db()
         i18n.set_language(i18n.LANG_ZH)
 
+    def test_all_src_modules_import_and_main_app_builds_cleanly(self) -> None:
+        """Import EVERY Python module under src/ (including main.py) & build app shell."""
+        import importlib
+        from pathlib import Path
+
+        src_root = Path(__file__).resolve().parent.parent / "src"
+        imported = 0
+        for py_file in sorted(src_root.rglob("*.py")):
+            if py_file.name == "__init__.py":
+                continue
+            rel = py_file.relative_to(src_root).with_suffix("")
+            mod_name = ".".join(rel.parts)
+            importlib.import_module(mod_name)
+            imported += 1
+        self.assertGreaterEqual(imported, 25)
+
+        import main as app_main
+
+        page = _DummyPage()
+        i18n.init_language()
+        shell = app_main._build_app(page)
+        self.assertIsNotNone(shell)
+
     def test_all_primary_views_build_with_zero_deprecation_warnings(self) -> None:
         page = _DummyPage()
         with warnings.catch_warnings(record=True) as caught:
